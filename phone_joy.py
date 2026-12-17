@@ -163,7 +163,7 @@ class PhoneServer:
     def __init__(self):
         self.token = load_token()
         self.lock = threading.Lock()
-        self.cmd = {"jx": 0.0, "jy": 0.0, "rot": 0.0, "flip": 0.0}
+        self.cmd = {"mode": "game", "jx": 0.0, "jy": 0.0, "sx": 0.0, "L": 0.0, "R": 0.0, "rot": 0.0, "flip": 0.0}
         self.last = 0.0
         self.clients = {}            # ip -> เวลาล่าสุด
         self.actions = []
@@ -207,12 +207,13 @@ class PhoneServer:
 
     # -------------------------------------------------------- ใช้จากแบบจำลอง
     def command(self):
-        """คืน (jx, jy, rot, flip) ถ้ามีคำสั่งใหม่ภายใน DEADMAN วินาที ไม่งั้นคืน None"""
+        """คืน dict คำสั่งล่าสุด ถ้ามาภายใน DEADMAN วินาที ไม่งั้นคืน None (หุ่นยนต์หยุด)
+        mode "game": jy = คันเร่ง, sx = สไลด์ข้าง (จอยซ้าย), jx = เลี้ยว (จอยขวา)
+        mode "tank": L, R = ข้างซ้าย/ขวา (สไลเดอร์)   ทั้งสองแบบ: rot = หมุนตัว, flip = Flipper"""
         with self.lock:
             if time.time() - self.last > DEADMAN:
                 return None
-            c = self.cmd
-            return c["jx"], c["jy"], c["rot"], c["flip"]
+            return dict(self.cmd)
 
     def pop_actions(self):
         with self.lock:
@@ -237,7 +238,9 @@ class PhoneServer:
                 return 0.0
             return max(lo, min(hi, v)) if v == v else 0.0     # ตัด NaN
         with self.lock:
-            self.cmd = {"jx": num("jx"), "jy": num("jy"), "rot": num("rot"), "flip": num("flip")}
+            self.cmd = {"mode": "tank" if data.get("mode") == "tank" else "game",
+                        "jx": num("jx"), "jy": num("jy"), "sx": num("sx"),
+                        "L": num("L"), "R": num("R"), "rot": num("rot"), "flip": num("flip")}
             self.last = time.time()
             self.clients[ip] = self.last
             act = data.get("a")
@@ -333,42 +336,65 @@ PAGE = r"""<!doctype html>
   * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: #14171a; color: #e9ecef;
     font-family: "Leelawadee UI", "Noto Sans Thai", system-ui, sans-serif; overflow: hidden; touch-action: none; }
-  #top { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: #1f2428; font-size: 14px; flex-wrap: wrap; }
+  #top { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: #1f2428; font-size: 14px;
+    flex-wrap: wrap; min-height: 44px; }
   #dot { width: 12px; height: 12px; border-radius: 50%; background: #e03131; flex: none; }
   #dot.ok { background: #2f9e44; }
   #name { font-weight: 700; }
   .t { color: #adb5bd; } .t b { color: #fff; }
   #status { margin-left: auto; font-weight: 700; }
   #main { display: flex; height: calc(100% - 44px); }
-  #joyzone { flex: 1.2; display: flex; align-items: center; justify-content: center; position: relative; }
-  #joy { width: min(70vw, 62vh, 300px); height: min(70vw, 62vh, 300px); border-radius: 50%;
+  .zone { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    position: relative; min-width: 0; }
+  .lbl { color: #868e96; font-size: 13px; text-align: center; margin: 6px 4px; min-height: 18px; }
+  /* round stick */
+  .stick { width: min(40vw, 62vh, 280px); height: min(40vw, 62vh, 280px); border-radius: 50%;
     background: radial-gradient(#2b3035, #1f2428); border: 3px solid #495057; position: relative; }
-  #joy::before, #joy::after { content: ""; position: absolute; background: #343a40; }
-  #joy::before { left: 50%; top: 8%; bottom: 8%; width: 2px; }
-  #joy::after { top: 50%; left: 8%; right: 8%; height: 2px; }
-  #knob { width: 38%; height: 38%; border-radius: 50%; background: #1971c2; border: 3px solid #74c0fc;
-    position: absolute; left: 31%; top: 31%; z-index: 2; box-shadow: 0 4px 14px #0008; }
-  #joyhint { position: absolute; bottom: 6px; width: 100%; text-align: center; color: #868e96; font-size: 13px; }
-  #pad { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 12px; justify-content: center; }
-  button { font: inherit; font-size: 20px; font-weight: 700; border: 0; border-radius: 14px; color: #fff;
-    background: #343a40; padding: 16px 8px; touch-action: none; }
+  .stick::before, .stick::after { content: ""; position: absolute; background: #343a40; }
+  .stick::before { left: 50%; top: 8%; bottom: 8%; width: 2px; }
+  .stick::after { top: 50%; left: 8%; right: 8%; height: 2px; }
+  .stick.v::after, .stick.h::before { display: none; }
+  .stick.v { width: min(26vw, 62vh, 170px); border-radius: 85px; }      /* vertical-only stick */
+  .stick.h { height: min(26vw, 40vh, 170px); border-radius: 85px; }     /* horizontal-only stick */
+  .knob { width: 36%; height: 36%; border-radius: 50%; background: #1971c2; border: 3px solid #74c0fc;
+    position: absolute; left: 32%; top: 32%; box-shadow: 0 4px 14px #0008; pointer-events: none; z-index: 1; }
+  .stick.v .knob { width: 70%; height: auto; aspect-ratio: 1; left: 15%; top: 50%; transform: translateY(-50%); }
+  .stick.h .knob { height: 70%; width: auto; aspect-ratio: 1; top: 15%; left: 50%; transform: translateX(-50%); }
+  .knob.r { background: #e8590c; border-color: #ffa94d; }
+  /* tank sliders */
+  .slider { width: min(24vw, 150px); height: min(68vh, 360px); border-radius: 22px; background: #1f2428;
+    border: 3px solid #495057; position: relative; }
+  .slider::after { content: ""; position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: #495057; }
+  .fill { position: absolute; left: 0; right: 0; background: #1971c255; }
+  .thumb { position: absolute; left: 6%; right: 6%; height: 22%; top: 39%; border-radius: 16px; background: #1971c2;
+    border: 3px solid #74c0fc; box-shadow: 0 4px 14px #0008; display: flex; align-items: center;
+    justify-content: center; font-weight: 700; font-size: 18px; pointer-events: none; z-index: 1; }
+  .thumb.r { background: #e8590c; border-color: #ffa94d; }
+  .mode-tank .game, .mode-game .tank { display: none !important; }
+  #pad { width: min(30vw, 250px); flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px;
+    justify-content: center; }
+  button { font: inherit; font-size: 17px; font-weight: 700; border: 0; border-radius: 12px; color: #fff;
+    background: #343a40; padding: 12px 6px; touch-action: none; }
   button:active, button.on { filter: brightness(1.5); }
-  .row { display: flex; gap: 10px; } .row button { flex: 1; min-width: 0; }
-  #stop { background: #c92a2a; font-size: 26px; padding: 22px 8px; }
-  #reset { background: #495057; }
-  .grp { color: #868e96; font-size: 13px; margin-bottom: -6px; }
+  .row { display: flex; gap: 8px; } .row button { flex: 1; min-width: 0; }
+  #stop { background: #c92a2a; font-size: 24px; padding: 18px 6px; }
+  #modes button { font-size: 15px; padding: 9px 4px; background: #25292e; border: 2px solid #343a40; }
+  #modes button.sel { background: #1864ab; border-color: #74c0fc; }
+  .grp { color: #868e96; font-size: 12px; margin-bottom: -4px; }
   #speed { width: 100%; }
   @media (orientation: portrait) {
-    #main { flex-direction: column; }
-    #joyzone { flex: 1; }
-    #pad { flex: none; padding-top: 0; gap: 8px; }
-    #top { font-size: 12px; gap: 6px; padding: 6px 8px; }
-    button { font-size: 17px; padding: 13px 6px; }
-    #stop { padding: 16px 6px; }
+    #top { font-size: 12px; gap: 6px; }
+    #main { flex-wrap: wrap; align-content: flex-start; }
+    .zone { flex: 1 1 50%; height: 52%; }
+    #pad { width: 100%; order: 3; padding-top: 0; }
+    .stick { width: min(44vw, 40vh); height: min(44vw, 40vh); }
+    .stick.v { width: min(28vw, 120px); } .stick.h { height: min(28vw, 120px); }
+    .slider { height: 44vh; }
+    button { font-size: 15px; padding: 10px 4px; }
   }
 </style>
 </head>
-<body>
+<body class="mode-game">
 <div id="top">
   <div id="dot"></div><span id="name">กำลังเชื่อมต่อ...</span>
   <span class="t">ความเร็ว <b id="v">-</b></span>
@@ -379,83 +405,135 @@ PAGE = r"""<!doctype html>
   <button id="fs" style="font-size:14px;padding:4px 10px;border-radius:8px">⛶ เต็มจอ</button>
 </div>
 <div id="main">
-  <div id="joyzone">
-    <div id="joy"><div id="knob"></div></div>
-    <div id="joyhint">ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว</div>
+  <div class="zone">
+    <div class="game stick v" id="sL"><div class="knob"></div></div>
+    <div class="tank slider" id="tL"><div class="fill"></div><div class="thumb">L</div></div>
+    <div class="lbl" id="lblL">คันเร่ง: ขึ้น = เดินหน้า · ลง = ถอย</div>
   </div>
   <div id="pad">
+    <div class="row" id="modes"><button id="mGame">🎮 แบบเกม</button><button id="mTank">🚜 แบบรถถัง</button></div>
     <button id="stop">■ หยุด</button>
-    <div class="grp" id="g2">หมุนตัว</div>
-    <div class="row" id="rowRot"><button id="rotL">⟲ หมุนซ้าย</button><button id="rotR">หมุนขวา ⟳</button></div>
-    <div class="grp" id="g3">Flipper</div>
-    <div class="row" id="rowFlip"><button id="flipU">▲ Flipper ขึ้น</button><button id="flipD">▼ Flipper ลง</button></div>
+    <div class="grp flipper">Flipper</div>
+    <div class="row flipper"><button id="flipU">▲ Flipper ขึ้น</button><button id="flipD">▼ Flipper ลง</button></div>
     <div class="grp">ความไวจอย <b id="sv">100%</b></div>
     <input id="speed" type="range" min="20" max="100" value="100">
     <div class="row"><button id="reset">↺ รีเซ็ต</button><button id="view">📷 มุมมอง</button></div>
   </div>
+  <div class="zone">
+    <div class="game stick h" id="sR"><div class="knob r"></div></div>
+    <div class="tank slider" id="tR"><div class="fill"></div><div class="thumb r">R</div></div>
+    <div class="lbl" id="lblR">เลี้ยว: ซ้าย / ขวา</div>
+  </div>
 </div>
 <script>
 const K = new URLSearchParams(location.search).get("k") || "";
-document.getElementById("mf").href = "/manifest.json?k=" + encodeURIComponent(K);
-// เต็มจอ + ล็อกแนวนอน (Android Chrome)
+const $ = id => document.getElementById(id);
+$("mf").href = "/manifest.json?k=" + encodeURIComponent(K);
+// fullscreen + landscape lock (Android Chrome)
 async function goFull() {
   try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch (e) {}
   try { await screen.orientation.lock("landscape"); } catch (e) {}
 }
-document.getElementById("fs").addEventListener("click", goFull);
+$("fs").addEventListener("click", goFull);
 if (navigator.wakeLock) { const wl = () => navigator.wakeLock.request("screen").catch(() => {}); wl();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wl(); }); }
-const st = { jx: 0, jy: 0, rot: 0, flip: 0, a: null };
+const st = { flip: 0, a: null };
 let kind = "", gain = 1;
+const dz = v => Math.abs(v) < 0.08 ? 0 : v;                 // dead zone
 
-// ---------- จอย
-const joy = document.getElementById("joy"), knob = document.getElementById("knob");
-let jid = null;
-function setJoy(e) {
-  const r = joy.getBoundingClientRect();
-  let x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1;
-  const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
-  knob.style.left = (31 + x * 31) + "%"; knob.style.top = (31 + y * 31) + "%";
-  const dz = v => Math.abs(v) < 0.08 ? 0 : v;           // dead zone
-  st.jx = dz(x); st.jy = dz(-y);
+// ---------- sticks / sliders (one finger each, multi-touch, spring back to centre)
+function control(el, kindOf, onMove) {
+  let pid = null; const val = { x: 0, y: 0 };
+  const knob = el.querySelector(".knob, .thumb"), fill = el.querySelector(".fill");
+  function draw() {
+    const k = kindOf();
+    if (el.classList.contains("slider")) {
+      knob.style.top = (39 - val.y * 39) + "%";
+      fill.style.top = (val.y > 0 ? 50 - val.y * 39 : 50) + "%";
+      fill.style.bottom = (val.y < 0 ? 50 + val.y * 39 : 50) + "%";
+    } else if (k === "v") { knob.style.top = (50 - val.y * 32) + "%"; }
+    else if (k === "h") { knob.style.left = (50 + val.x * 32) + "%"; }
+    else { knob.style.left = (32 + val.x * 32) + "%"; knob.style.top = (32 - val.y * 32) + "%"; }
+  }
+  function set(e) {
+    const r = el.getBoundingClientRect();
+    let x = (e.clientX - r.left) / r.width * 2 - 1, y = -((e.clientY - r.top) / r.height * 2 - 1);
+    const k = kindOf();
+    if (el.classList.contains("slider")) { x = 0; y = Math.max(-1, Math.min(1, y / 0.78)); }
+    else if (k === "v") { x = 0; y = Math.max(-1, Math.min(1, y)); }
+    else if (k === "h") { y = 0; x = Math.max(-1, Math.min(1, x)); }
+    else { const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } }
+    val.x = x; val.y = y; draw(); onMove(dz(x), dz(y));
+  }
+  function release() { pid = null; val.x = val.y = 0; draw(); onMove(0, 0); }
+  el.addEventListener("pointerdown", e => { e.preventDefault(); pid = e.pointerId; el.setPointerCapture(pid); set(e); });
+  el.addEventListener("pointermove", e => { if (e.pointerId === pid) set(e); });
+  el.addEventListener("pointerup", release); el.addEventListener("pointercancel", release);
+  el.addEventListener("lostpointercapture", release);
+  return { release, redraw: () => { el.classList.toggle("v", kindOf() === "v"); el.classList.toggle("h", kindOf() === "h");
+                                     release(); } };
 }
-function relJoy() { jid = null; st.jx = st.jy = 0; knob.style.left = knob.style.top = "31%"; }
-joy.addEventListener("pointerdown", e => { jid = e.pointerId; joy.setPointerCapture(jid); setJoy(e); });
-joy.addEventListener("pointermove", e => { if (e.pointerId === jid) setJoy(e); });
-joy.addEventListener("pointerup", relJoy); joy.addEventListener("pointercancel", relJoy);
+const cmd = { jy: 0, sx: 0, jx: 0, L: 0, R: 0 };
+// Mecanum: left stick is 2-axis (up/down = drive, left/right = strafe), right stick = rotate
+const sL = control($("sL"), () => kind === "mecanum" ? "xy" : "v", (x, y) => { cmd.jy = y; cmd.sx = x; });
+const sR = control($("sR"), () => "h", (x, y) => { cmd.jx = x; });
+const tL = control($("tL"), () => "v", (x, y) => { cmd.L = y; });
+const tR = control($("tR"), () => "v", (x, y) => { cmd.R = y; });
+function releaseAll() { [sL, sR, tL, tR].forEach(c => c.release()); }
 
-// ---------- ปุ่มกดค้าง
+// ---------- control mode (remembered on the phone)
+const qm = new URLSearchParams(location.search).get("m");          // ?m=tank or ?m=game overrides
+let mode = (qm || localStorage.getItem("joyMode")) === "tank" ? "tank" : "game";
+function setMode(m) {
+  mode = m; localStorage.setItem("joyMode", m); releaseAll();
+  document.body.className = "mode-" + m;
+  $("mGame").classList.toggle("sel", m === "game"); $("mTank").classList.toggle("sel", m === "tank");
+  hints();
+}
+$("mGame").addEventListener("click", () => setMode("game"));
+$("mTank").addEventListener("click", () => setMode("tank"));
+
+// ---------- hold buttons
 function hold(id, key, val) {
-  const b = document.getElementById(id);
+  const b = $(id);
   const on = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); st[key] = val; b.classList.add("on"); };
   const off = () => { st[key] = 0; b.classList.remove("on"); };
   b.addEventListener("pointerdown", on); b.addEventListener("pointerup", off);
   b.addEventListener("pointercancel", off); b.addEventListener("lostpointercapture", off);
 }
-hold("rotL", "rot", 1); hold("rotR", "rot", -1); hold("flipU", "flip", 1); hold("flipD", "flip", -1);
-document.getElementById("stop").addEventListener("pointerdown", () => { st.a = "stop"; relJoy(); if (navigator.vibrate) navigator.vibrate(60); });
-document.getElementById("reset").addEventListener("pointerdown", () => { st.a = "reset"; });
-document.getElementById("view").addEventListener("pointerdown", () => { st.a = "view"; });
-const sp = document.getElementById("speed");
-sp.addEventListener("input", () => { gain = sp.value / 100; document.getElementById("sv").textContent = sp.value + "%"; });
-document.addEventListener("visibilitychange", () => { if (document.hidden) relJoy(); });
+hold("flipU", "flip", 1); hold("flipD", "flip", -1);
+$("stop").addEventListener("pointerdown", () => { st.a = "stop"; releaseAll(); if (navigator.vibrate) navigator.vibrate(60); });
+$("reset").addEventListener("pointerdown", () => { st.a = "reset"; });
+$("view").addEventListener("pointerdown", () => { st.a = "view"; });
+const sp = $("speed");
+sp.addEventListener("input", () => { gain = sp.value / 100; $("sv").textContent = sp.value + "%"; });
+document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
 document.addEventListener("contextmenu", e => e.preventDefault());
 
-// ---------- ส่งคำสั่ง 20 ครั้ง/วินาที
-let busy = false, fails = 0;
-const $ = id => document.getElementById(id);
+function hints() {
+  const mec = kind === "mecanum", ack = kind === "ackermann";
+  if (mode === "tank") {
+    $("lblL").textContent = ack ? "แบบรถยนต์: ดันเท่ากัน = ตรง · ต่างกัน = หักพวงมาลัย" : "สายพาน/ล้อซ้าย: ขึ้น = เดินหน้า";
+    $("lblR").textContent = ack ? "" : "สายพาน/ล้อขวา: ดันสวนกัน = หมุนรอบตัว";
+  } else {
+    $("lblL").textContent = mec ? "ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = สไลด์ข้าง" : "คันเร่ง: ขึ้น = เดินหน้า · ลง = ถอย";
+    $("lblR").textContent = mec ? "หมุนตัว: ซ้าย / ขวา" : ack ? "พวงมาลัย: ซ้าย / ขวา" : "เลี้ยว: ซ้าย / ขวา (ไม่เดินหน้า = หมุนรอบตัว)";
+  }
+}
 function layout(k) {
   if (k === kind) return; kind = k;
-  const mec = k === "mecanum", flip = k === "hybrid", ack = k === "ackermann";
-  $("rowRot").style.display = $("g2").style.display = mec ? "" : "none";
-  $("rowFlip").style.display = $("g3").style.display = flip ? "" : "none";
-  $("joyhint").textContent = mec ? "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = สไลด์ข้าง"
-    : ack ? "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = หักพวงมาลัย"
-    : "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว (ไม่เดินหน้า = หมุนรอบตัว)";
+  document.querySelectorAll(".flipper").forEach(e => e.style.display = k === "hybrid" ? "" : "none");
+  sL.redraw(); hints();
 }
+setMode(mode); layout("wheel");
+
+// ---------- send commands 20 times per second
+let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
-  const body = { jx: st.jx * gain, jy: st.jy * gain, rot: st.rot * gain, flip: st.flip, a: st.a };
+  const g = gain;
+  const body = { mode, jy: cmd.jy * g, sx: cmd.sx * g, jx: cmd.jx * g, L: cmd.L * g, R: cmd.R * g,
+                 flip: st.flip, a: st.a };
   st.a = null;
   try {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 800);

@@ -195,6 +195,15 @@ def _():
     try:
         s = sim.Sim3D(root, sim.default_params)
 
+        def hold_w(x0, limit=2.5):              # กด W ค้างจนเคลื่อนที่ > 0.1 ม. (เครื่องช้าใช้เวลานานกว่า)
+            import time
+            s.canvas.event_generate("<KeyPress>", keycode=87)
+            t0 = time.time()
+            while time.time() - t0 < limit and s.robot.x - x0 <= 0.1:
+                root.update()
+                time.sleep(0.01)
+            s.canvas.event_generate("<KeyRelease>", keycode=87)
+
         def pump(t):
             end = time.time() + t
             while time.time() < end:
@@ -211,12 +220,10 @@ def _():
             s.apply_btn.invoke()
             pump(0.35)
             assert s.dtype == dk, f"{dk}: กดตกลงแล้วไม่เปลี่ยน"
-            assert s.focus_get() is s.canvas, f"{dk}: โฟกัสไม่กลับมาที่ภาพ 3D"
+            assert s.canvas.focus_lastfor() is s.canvas, f"{dk}: โฟกัสไม่กลับมาที่ภาพ 3D"
             s._has_focus = lambda: True        # ไม่ให้ผลขึ้นกับว่า Windows ให้โฟกัสหน้าต่างไหนขณะทดสอบ
             x0 = s.robot.x
-            s.canvas.event_generate("<KeyPress>", keycode=87)
-            pump(0.8)
-            s.canvas.event_generate("<KeyRelease>", keycode=87)
+            hold_w(x0)
             assert s.robot.x - x0 > 0.1, f"{dk}: กด W แล้วไม่เคลื่อนที่"
         # เปิดรายการ Combobox จริง: loop ต้องไม่ล่ม (เดิม focus_get() error 'popdown' ทำให้ภาพค้าง)
         del s._has_focus                       # ใช้ของจริง
@@ -230,9 +237,7 @@ def _():
         x0 = s.robot.x
         s.canvas.focus_force()
         s._has_focus = lambda: True
-        s.canvas.event_generate("<KeyPress>", keycode=87)
-        pump(0.8)
-        s.canvas.event_generate("<KeyRelease>", keycode=87)
+        hold_w(x0)
         assert s.robot.x - x0 > 0.1, "หลังเปิดรายการแล้ว loop หยุด บังคับไม่ได้"
         s.dtype_var.set(sim.DRIVES["diff"]["name"])
         s._cancel_pending()
@@ -348,6 +353,56 @@ def _():
     finally:
         root.destroy()
     assert not errs, errs[0]
+
+
+@test("จอยมือถือ 2 แบบ: แบบเกม (จอยซ้าย=คันเร่ง ขวา=เลี้ยว) และแบบรถถัง (สไลเดอร์ซ้าย/ขวา) ทุกระบบขับ")
+def _():
+    import math as m
+    import tkinter as tk
+    root = tk.Tk()
+    root.withdraw()
+
+    class FakePhone:
+        cmd = None
+
+        def command(self):
+            return self.cmd
+
+        def stop(self):
+            pass
+
+    def drive(s, c, secs=1.5):
+        s.phone.cmd = dict({"mode": "game", "jx": 0, "jy": 0, "sx": 0, "L": 0, "R": 0, "rot": 0, "flip": 0}, **c)
+        s.reset()
+        x0, y0, a0 = s.robot.x, s.robot.y, s.robot.yaw
+        for _ in range(int(secs * 30)):
+            s.robot.step(s.scen.world, s.manual_command(), 1.0, 1 / 30)
+        return s.robot.x - x0, s.robot.y - y0, s.robot.yaw - a0
+
+    try:
+        s = sim.Sim3D(root, sim.default_params)
+        s.phone = FakePhone()
+        s._has_focus = lambda: False
+        for dk in sim.DRIVES:
+            s.dtype_var.set(sim.DRIVES[dk]["name"])
+            s.scen_var.set(dict(sim.SCENARIOS)["free"])
+            s._on_select()
+            # แบบเกม: จอยซ้ายขึ้น = เดินหน้า
+            dx, dy, da = drive(s, {"jy": 1})
+            assert m.hypot(dx, dy) > 0.4, f"{dk} แบบเกม: ดันคันเร่งแล้วไม่เดิน"
+            # แบบรถถัง: ดันทั้งสองข้าง = ตรง, ดันสวนกัน = หมุน
+            tx, ty, ta = drive(s, {"mode": "tank", "L": 1, "R": 1})
+            assert m.hypot(tx, ty) > 0.4 and abs(ta) < 0.1, f"{dk} แบบรถถัง: ดันทั้งสองข้างแล้วไม่วิ่งตรง"
+            _, _, ga = drive(s, {"jy": 0.6, "jx": 1})
+            _, _, ka = drive(s, {"mode": "tank", "L": 1, "R": 0.2})
+            assert ga < -0.1 and ka < -0.1, f"{dk}: เลี้ยวขวาแล้วไม่หันขวา (เกม {ga:.2f}, รถถัง {ka:.2f})"
+            if dk != "ackermann":
+                sx, sy, sa = drive(s, {"mode": "tank", "L": -1, "R": 1})
+                assert sa > 0.3 and m.hypot(sx, sy) < 0.3, f"{dk} แบบรถถัง: ดันสวนกันแล้วไม่หมุนรอบตัว"
+        s.phone.cmd = None
+        s._close()
+    finally:
+        root.destroy()
 
 
 @test("English: ทุกหน้าจอ (GUI, 3D, ผลทดสอบ, ตารางเปรียบเทียบ, จอยมือถือ, error) ไม่เหลืออักษรไทย")

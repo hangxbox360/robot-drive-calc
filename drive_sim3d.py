@@ -499,15 +499,21 @@ class Robot:
             t_max = 0.0
         return t_max * i * self.eta * self.per_side / self.r, w_m
 
-    # ---- 1 ขั้นเวลา   cmd = (เดินหน้า, เลี้ยว, สไลด์ข้าง) แต่ละค่า -1..1
+    # ---- 1 ขั้นเวลา   cmd = (เดินหน้า, เลี้ยว, สไลด์ข้าง[, (ซ้าย, ขวา)]) แต่ละค่า -1..1
+    #      ค่าที่ 4 (ถ้ามี) = สั่งข้างซ้าย/ขวาโดยตรง แบบรถถัง (tank drive)
     def step(self, world, cmd, v_cmd, dt):
-        fwd, turn, strafe = cmd
+        fwd, turn, strafe = cmd[:3]
+        tank = cmd[3] if len(cmd) > 3 else None
+        if tank is not None and self.kind == "ackermann":      # รถยนต์: เฉลี่ย = คันเร่ง, ผลต่าง = พวงมาลัย
+            fwd, turn, tank = (tank[0] + tank[1]) / 2, (tank[1] - tank[0]) / 2, None
         req, D = self.req, self.D
         k = 0.6 if abs(fwd) > 1e-3 else 1.0
         if self.kind == "ackermann":
             uL = uR = clamp(fwd)
             target = clamp(turn) * self.delta_max
             self.steer += clamp(target - self.steer, -1.5 * dt, 1.5 * dt)
+        elif tank is not None:
+            uL, uR = clamp(tank[0]), clamp(tank[1])
         else:
             uL, uR = clamp(fwd - turn * k), clamp(fwd + turn * k)
         uy = clamp(strafe) if self.kind == "mecanum" else 0.0
@@ -1235,14 +1241,17 @@ class Sim3D(tk.Toplevel):
         if not fwd and not turn and not side and self.phone:
             pc = self.phone.command()           # None = ไม่มีมือถือ หรือขาดการเชื่อมต่อ -> หยุด
             if pc:
-                jx, jy, rot, flip = pc
-                fwd = jy
-                if self.robot.kind == "mecanum":
-                    side, turn = -jx, rot
+                if self.robot.has_flipper and pc["flip"]:
+                    self.flip_var.set(clamp(self.flip_var.get() + 1.5 * pc["flip"], 0, 90))
+                if pc["mode"] == "tank":            # แบบรถถัง: สไลเดอร์ซ้าย/ขวา = ข้างซ้าย/ขวา
+                    if pc["L"] or pc["R"]:
+                        return (0, 0, 0, (pc["L"], pc["R"]))
+                    return (0, pc["rot"], 0)
+                fwd = pc["jy"]                      # แบบเกม: จอยซ้ายแกนตั้ง = คันเร่ง, จอยขวาแกนนอน = เลี้ยว
+                if self.robot.kind == "mecanum":    # Mecanum: จอยซ้ายแกนนอน = สไลด์ข้าง
+                    side, turn = -pc["sx"], -pc["jx"] + pc["rot"]
                 else:
-                    turn = -jx
-                if self.robot.has_flipper and flip:
-                    self.flip_var.set(clamp(self.flip_var.get() + 1.5 * flip, 0, 90))
+                    turn = -pc["jx"] + pc["rot"]
         return (fwd, turn, side)
 
     # ------------------------------------------------------------ ทดสอบอัตโนมัติ

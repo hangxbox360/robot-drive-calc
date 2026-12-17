@@ -37,7 +37,7 @@ in the calculator or simulator. The PDF guide is in Thai.
 | `drive_sim3d.py` | 3D simulator: 6 drive types, 11 scenarios, WASD driving, automated test runs |
 | `phone_joy.py` | Phone-joystick web server (Wi-Fi / USB tethering) |
 | `i18n.py`, `i18n_en.py` | Thai / English language switch and the English translations |
-| `test_drive.py` | Automated test suite (43 tests) |
+| `test_drive.py` | Automated test suite (44 tests) |
 | `run_gui.bat` | Double-click launcher for the GUI (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
 | `README.th.md` | Thai version of this README |
@@ -241,10 +241,16 @@ The **FOV slider (30–120°)** works in every view: low values zoom in like a t
 4. **Install as an app:** in Chrome, ⋮ → *Add to Home screen*. It then opens full screen.
    The 4-digit code is saved in `~/.drive_sim_phone.json`, so it stays the same between runs.
 
+Two control modes; switch with **🎮 Game / 🚜 Tank** on the phone. The choice is remembered on the
+phone; `&m=tank` in the link opens tank mode directly. Use one thumb per side; both can be pressed at once.
+
+| Mode | Left thumb | Right thumb |
+|---|---|---|
+| 🎮 **Game** (two sticks) | Throttle: up = forward, down = reverse. On Mecanum it is a 2-axis stick: left/right = strafe | Turn left/right; with no throttle, spin in place. Rotate on Mecanum, steer on Ackermann |
+| 🚜 **Tank** (two sliders) | Left track/wheels | Right track/wheels. Both up = straight; opposite = spin in place. On Ackermann: average = throttle, difference = steering |
+
 | On the phone | Action |
 |---|---|
-| Joystick | Up/down = forward/reverse · left/right = turn (strafe on Mecanum, steer on Ackermann) |
-| ⟲ / ⟳ | Rotate (Mecanum only) |
 | Flipper up/down | Tracks + flippers only |
 | ■ Stop / ↺ Reset / 📷 View | Stop immediately (also cancels auto tests) / back to start / cycle camera view |
 | Sensitivity | Limits speed to 20–100% |
@@ -286,7 +292,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-43 tests:
+44 tests:
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height
@@ -306,6 +312,7 @@ python test_drive.py
   - calculator, simulator for every drive × scenario × view, and auto-test logs
   - comparison table, phone page and validation errors
 - **Language switch (1):** keeps inputs; the simulator reopens with the same drive, scenario and view
+- **Phone control modes (1):** game and tank modes drive straight, turn and spin correctly for every drive type
 - **GUI (1):** opens the windows, cycles every drive type and scenario, runs auto test and compare without errors
 
 ## 9. Code structure
