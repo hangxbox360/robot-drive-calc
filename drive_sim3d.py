@@ -30,6 +30,8 @@ import tkinter as tk
 from tkinter import ttk
 
 import i18n
+import watermark
+WM = watermark.require("ffc4630ae4941800cd845021")
 from i18n import tr
 from drive_calc import Requirement, Motor, battery, forces
 
@@ -862,7 +864,7 @@ class Sim3D(tk.Toplevel):
     def __init__(self, master, get_params, state=None):
         super().__init__(master)
         self.on_close = None             # เรียกหลังปิดหน้าต่าง (โหมดเปิดเดี่ยว: ปิดโปรแกรม)
-        self.title("แบบจำลอง 3D — ทดสอบระบบขับเคลื่อน")
+        self.title(f"แบบจำลอง 3D — ทดสอบระบบขับเคลื่อน   {WM}")
         # ปรับขนาดหน้าต่างให้พอดีจอ (เผื่อแถบชื่อหน้าต่างและ taskbar)
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         self.geometry(f"{min(1360, sw - 20)}x{min(860, sh - 90)}+5+5")
@@ -1639,6 +1641,7 @@ class Sim3D(tk.Toplevel):
         cv.create_rectangle(8, H - 34, 16 + 7.2 * len(hud), H - 8, fill="white", outline="#d0d7de")
         cv.create_text(14, H - 21, anchor="w", text=hud, font=FONT_B,
                        fill=GREEN if rb.status in ("ปกติ", "พร้อม") else RED)
+        watermark.stamp(cv, W, H, dark=fpv)          # ลายน้ำผู้พัฒนา วาดใหม่ทุกเฟรม วาดหลังสุดจึงอยู่บนสุดเสมอ
 
     def _draw_orient(self, cv, rb, x0, y0, size=176):
         """แผนผังมองจากด้านบน (เฉพาะโหมด FPV): ตัวรถชี้ขึ้นเสมอ แสดงตำแหน่งล้อ/สายพาน

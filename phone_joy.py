@@ -19,6 +19,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 from i18n import tr, get_lang
+import watermark
+WM = watermark.require("ffc4630ae4941800cd845021")
 
 DEADMAN = 0.4          # วินาที
 PORTS = range(8765, 8776)
@@ -286,9 +288,11 @@ def _make_handler(srv):
                 return
             if path in ("/", "/index.html"):
                 if not self._ok_token():
-                    self._send(403, tr(PIN_PAGE), "text/html; charset=utf-8")
+                    self._send(403, tr(PIN_PAGE).replace("</body>", watermark.HTML + "</body>"),
+                               "text/html; charset=utf-8")
                 else:
-                    self._send(200, tr(PAGE).replace('lang="th"', f'lang="{get_lang()}"'),
+                    self._send(200, tr(PAGE).replace('lang="th"', f'lang="{get_lang()}"')
+                               .replace("</body>", watermark.HTML + "</body>"),
                                "text/html; charset=utf-8")
             else:
                 self._send(404, "not found", "text/plain")

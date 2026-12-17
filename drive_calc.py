@@ -24,6 +24,8 @@ import sys
 from dataclasses import dataclass
 
 import i18n
+import watermark
+WM = watermark.require("ffc4630ae4941800cd845021")
 from i18n import tr
 
 G = 9.81  # m/s^2
@@ -248,6 +250,7 @@ def report(r: Requirement, mot: Motor, fl: Flipper, gear: float, gear_eff: float
     line(f"พลังงาน ({r.operating_time} h, DoD {r.dod})", f"{b['energy_wh']:.0f}", "Wh")
     line(f"ความจุที่ {r.battery_voltage:.0f} V", f"{b['capacity_ah']:.1f}", "Ah")
     print("=" * 66)
+    print(f"{WM:>66}")
 
 
 # ---------------------------------------------------------------- main
@@ -260,7 +263,7 @@ def main():
     if "--lang" in sys.argv[1:-1]:               # ตั้งภาษาก่อนสร้างข้อความ help
         i18n.set_lang(sys.argv[sys.argv.index("--lang") + 1], save=False)
     d = Requirement()
-    p = argparse.ArgumentParser(description=tr("คำนวณระบบขับเคลื่อนหุ่นยนต์"))
+    p = argparse.ArgumentParser(description=tr("คำนวณระบบขับเคลื่อนหุ่นยนต์"), epilog=WM)
     p.add_argument("--lang", choices=["th", "en"], help="th / en")
     p.add_argument("--mass", type=float, default=d.robot_mass, help=tr("มวลหุ่น kg"))
     p.add_argument("--payload", type=float, default=d.payload, help="payload kg")

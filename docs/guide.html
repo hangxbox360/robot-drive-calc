@@ -27,9 +27,15 @@
   kbd { border: 1px solid #8c959f; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; font-family: Consolas, monospace; font-size: 9pt; background: #fff; }
   ul, ol { margin: 4px 0 8px; padding-left: 22px; }
   li { margin: 1px 0; }
+  .wm-f { position: fixed; left: 0; right: 0; bottom: 0; text-align: right; font: 700 9pt "Segoe UI", sans-serif;
+          color: #6e7781; padding: 2mm 4mm; }
+  .wm-d { position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-24deg);
+          font: 700 46pt "Segoe UI", sans-serif; color: rgba(9, 105, 218, 0.07); z-index: -1; pointer-events: none; }
 </style>
 </head>
 <body>
+<div class="wm-d">Tanapat Wareechol</div>
+<div class="wm-f">© 2026 Tanapat Wareechol</div>
 
 <div class="cover">
   <h1>คู่มือการคำนวณและการใช้งานโปรแกรม<br>ออกแบบระบบขับเคลื่อนหุ่นยนต์ภาคพื้น</h1>
@@ -182,7 +188,7 @@
   <tr><td><code>drive_calc.py</code></td><td>ฟังก์ชันคำนวณทั้งหมด + โปรแกรมบรรทัดคำสั่ง</td></tr>
   <tr><td><code>drive_gui.py</code></td><td>หน้าต่างคำนวณแบบกรอกค่า พร้อมกราฟ</td></tr>
   <tr><td><code>drive_sim3d.py</code></td><td>แบบจำลอง 3 มิติ ระบบขับ 6 แบบ สถานการณ์ 11 แบบ ขับด้วย WASD และทดสอบอัตโนมัติ</td></tr>
-  <tr><td><code>test_drive.py</code></td><td>ทดสอบความถูกต้องของโปรแกรมอัตโนมัติ (45 รายการ)</td></tr>
+  <tr><td><code>test_drive.py</code></td><td>ทดสอบความถูกต้องของโปรแกรมอัตโนมัติ (46 รายการ)</td></tr>
   <tr><td><code>phone_joy.py</code></td><td>จอยมือถือผ่าน Wi-Fi / USB</td></tr>
   <tr><td><code>README.md</code></td><td>เอกสารโครงการ (Markdown)</td></tr>
   <tr><td><code>run_gui.bat</code></td><td>ดับเบิลคลิกเพื่อเปิด GUI</td></tr>
@@ -344,7 +350,7 @@ python drive_calc.py --help                   # ดูตัวเลือก�
 
 <h2 class="pb">8. การทดสอบอัตโนมัติและข้อจำกัด</h2>
 <pre>python test_drive.py</pre>
-<p>ตรวจ 45 รายการ: ผลคำนวณเทียบกับการคำนวณด้วยมือ (แรงต้าน 330.1 N, แรงบิด 24.75 N·m, รอบ 95.5 rpm, ช่วงอัตราทด 31.3–52.4, ความเร็ว 6.28 km/h), สถานการณ์จำลอง 7 กรณี, การหมุนรอบตัว, แบตเตอรี่ และการเปิดหน้าต่าง GUI + 3D โดยไม่มี error · ผลลัพธ์ปัจจุบัน: <span class="ok">ผ่าน 45/45</span></p>
+<p>ตรวจ 46 รายการ: ผลคำนวณเทียบกับการคำนวณด้วยมือ (แรงต้าน 330.1 N, แรงบิด 24.75 N·m, รอบ 95.5 rpm, ช่วงอัตราทด 31.3–52.4, ความเร็ว 6.28 km/h), สถานการณ์จำลอง 7 กรณี, การหมุนรอบตัว, แบตเตอรี่ และการเปิดหน้าต่าง GUI + 3D โดยไม่มี error · ผลลัพธ์ปัจจุบัน: <span class="ok">ผ่าน 46/46</span></p>
 <p>ถ้ามีรายการไม่ผ่าน โปรแกรมจะแสดง ✘ พร้อมข้อความสาเหตุ เช่น <code>ได้ 23.7 คาดว่า 24.75</code> ใช้ตรวจหลังแก้ไขโค้ดทุกครั้ง</p>
 
 <h3>ข้อจำกัดที่ควรทราบ</h3>

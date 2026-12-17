@@ -446,6 +446,73 @@ def _():
         root.destroy()
 
 
+@test("ลายน้ำ Tanapat Wareechol: ทุกหน้าจอ, หน้าจอยมือถือ, รายงาน CLI, LICENSE · แก้ชื่อแล้วโปรแกรมไม่ทำงาน")
+def _():
+    import io
+    import os
+    import subprocess
+    import tkinter as tk
+    import urllib.request
+    import urllib.error
+    import contextlib
+    import watermark
+    import drive_gui
+    import drive_calc
+    name = "Tanapat Wareechol"
+    assert watermark.AUTHOR == name and name in watermark.TEXT
+    here = os.path.dirname(os.path.abspath(__file__))
+    assert name in open(os.path.join(here, "LICENSE"), encoding="utf-8").read(), "LICENSE ไม่มีชื่อผู้พัฒนา"
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        drive_calc.report(Requirement(), Motor(), drive_calc.Flipper(), 30, 0.9)
+    assert name in buf.getvalue(), "รายงาน CLI ไม่มีลายน้ำ"
+    app = drive_gui.App()
+    try:
+        app.update()
+        app.recalc()
+        cvt = lambda cv: [cv.itemcget(i, "text") for i in cv.find_all() if cv.type(i) == "text"]
+        assert name in app.title() and any(name in t for t in cvt(app.canvas)), "หน้าคำนวณไม่มีลายน้ำ"
+        s = sim.Sim3D(app, lambda: app.params)
+        s.toggle_phone()
+        s.update()
+        for v in sim.VIEWS:
+            s.view.set(v)
+            s.draw()
+            assert any(t == watermark.TEXT for t in cvt(s.canvas)), f"แบบจำลอง ({v}) ไม่มีลายน้ำ"
+            top = s.canvas.find_all()[-1]                  # ลายน้ำต้องอยู่บนสุด ไม่ถูกอะไรบัง
+            assert "wm" in s.canvas.gettags(top) or "wm" in s.canvas.gettags(s.canvas.find_below(top)),                 f"ลายน้ำถูกบังในมุมมอง {v}"
+        assert name in s.title()
+        base = s.phone.urls()[0].split("/?")[0]
+        page = urllib.request.urlopen(f"{base}/?k={s.phone.token}", timeout=3).read().decode()
+        assert name in page and "MutationObserver" in page, "หน้าจอยมือถือไม่มีลายน้ำ"
+        try:
+            urllib.request.urlopen(f"{base}/", timeout=3)
+        except urllib.error.HTTPError as e:
+            assert name in e.read().decode(), "หน้าใส่รหัสไม่มีลายน้ำ"
+        s._close()
+    finally:
+        app.destroy()
+    # แก้ชื่อในไฟล์ลายน้ำ -> ทุกโปรแกรมต้องไม่ทำงาน (ทดสอบในโฟลเดอร์ชั่วคราว ไม่แตะไฟล์จริง)
+    import base64
+    import shutil
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    try:
+        for f in os.listdir(here):
+            if f.endswith(".py"):
+                shutil.copy(os.path.join(here, f), tmp)
+        wp = os.path.join(tmp, "watermark.py")
+        src = open(wp, encoding="utf-8").read()
+        fake = base64.b85encode("Someone Else"[::-1].encode()).decode()
+        open(wp, "w", encoding="utf-8").write(src.replace(watermark._ENC, fake))
+        for mod in ("drive_calc", "drive_gui", "drive_sim3d", "phone_joy"):
+            r = subprocess.run([sys.executable, "-c", f"import {mod}"], cwd=tmp, capture_output=True, text=True,
+                               timeout=60)
+            assert r.returncode != 0 and "watermark" in r.stderr.lower(), f"แก้ชื่อแล้ว {mod} ยังทำงานได้"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 @test("English: ทุกหน้าจอ (GUI, 3D, ผลทดสอบ, ตารางเปรียบเทียบ, จอยมือถือ, error) ไม่เหลืออักษรไทย")
 def _():
     import tkinter as tk

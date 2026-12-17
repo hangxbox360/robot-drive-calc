@@ -9,6 +9,8 @@ import tkinter as tk
 from tkinter import ttk
 
 import i18n
+import watermark
+WM = watermark.require("ffc4630ae4941800cd845021")
 from drive_calc import (Requirement, Motor, Flipper, forces, wheel_requirements,
                         gear_range, check_gear, validate, flipper_torque, battery)
 
@@ -55,7 +57,7 @@ class App(tk.Tk):
     def __init__(self, state=None):
         super().__init__()
         self.restart = None              # ตั้งค่าเมื่อสลับภาษา: (ค่าที่กรอก, สถานะแบบจำลอง)
-        self.title("คำนวณระบบขับเคลื่อนหุ่นยนต์ — Drive System Calculator")
+        self.title(f"คำนวณระบบขับเคลื่อนหุ่นยนต์ — Drive System Calculator   {WM}")
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         self.geometry(f"{min(1280, sw - 20)}x{min(800, sh - 90)}+5+5")
         self.minsize(1100, 700)
@@ -231,6 +233,7 @@ class App(tk.Tk):
 
         self._write_details(r, f, req, mot, fl, i_min, i_max)
         self._draw_chart(r, req, mot, eta, gear, i_min, i_max)
+        watermark.stamp(self.canvas, self.canvas.winfo_width(), self.canvas.winfo_height(), top=True)
 
     def _write_details(self, r, f, req, mot, fl, i_min, i_max):
         t = self.text
@@ -279,6 +282,7 @@ class App(tk.Tk):
         W, H = cv.winfo_width(), cv.winfo_height()
         if W < 100 or H < 100:
             return
+        watermark.faint(cv, W, H)                    # ลายน้ำจางแนวทแยง ด้านหลังกราฟ
         x_max = max(80, gear * 1.3, min(i_max * 1.3, 300) if i_max < 1e6 else 80)
         ml, mr, mt, gap = 60, 20, 30, 50
         ph = (H - mt - gap - 40) / 2

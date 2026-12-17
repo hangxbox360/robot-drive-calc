@@ -37,10 +37,11 @@ in the calculator or simulator. The PDF guide is in Thai.
 | `drive_sim3d.py` | 3D simulator: 6 drive types, 11 scenarios, WASD driving, automated test runs |
 | `phone_joy.py` | Phone-joystick web server (Wi-Fi / USB tethering) |
 | `i18n.py`, `i18n_en.py` | Thai / English language switch and the English translations |
-| `test_drive.py` | Automated test suite (45 tests) |
+| `test_drive.py` | Automated test suite (46 tests) |
 | `run_gui.bat` | Double-click launcher for the GUI (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
 | `README.th.md` | Thai version of this README |
+| `watermark.py` | Author watermark (Tanapat Wareechol) |
 | `LICENSE` | MIT License |
 
 ## 2. Running
@@ -299,7 +300,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-45 tests:
+46 tests:
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height
@@ -361,6 +362,15 @@ for dtype in sim.DRIVES:
   - motor peak torque 3 × nominal
 - Confirm results with CAD/CAE (FEA) and field tests, for example to TOP 2-2-540 or ASTM F45 standards.
 
-## License
+## Author and license
 
-[MIT](LICENSE). Free to use, modify and share; keep the copyright notice.
+Developed by **Tanapat Wareechol** · © 2026
+
+The author watermark (`watermark.py`) appears on every screen:
+- the calculator window title and chart, and the simulator (redrawn every frame)
+- the phone joystick page, the command-line report and the PDF guide
+
+Every module checks the name at start-up and refuses to run if it has been changed or removed.
+
+[MIT](LICENSE). Free to use, modify and share, but **the copyright notice "Tanapat Wareechol" must be kept**
+in all copies and derived works.
