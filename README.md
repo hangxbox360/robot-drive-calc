@@ -1,292 +1,316 @@
-# โปรแกรมออกแบบและจำลองระบบขับเคลื่อนหุ่นยนต์ภาคพื้น
+# Ground Robot Drive-System Design & Simulation
 
-ชุดโปรแกรม Python สำหรับ **คำนวณ** ขนาดมอเตอร์ เกียร์ และแบตเตอรี่ของหุ่นยนต์ภาคพื้น (UGV)
-และ **จำลอง 3 มิติ** เพื่อทดสอบระบบขับเคลื่อน 6 แบบใน 11 สถานการณ์
+> 🇹🇭 [ภาษาไทย](README.th.md)
 
-จัดทำประกอบหลักสูตร *การผลิตกำลังคนทักษะสูงด้านการใช้งานและการบำรุงรักษาหุ่นยนต์ทางยุทธวิธี*
-หน่วยที่ 2 ระบบขับเคลื่อนและพลังงาน (สถาบันเทคโนโลยีป้องกันประเทศ, ธ.ค. 2569)
+A set of Python tools for **sizing** the motors, gearbox and battery of an unmanned ground vehicle (UGV),
+and a **3D simulator** for testing 6 drive types across 11 scenarios. You can drive it with the keyboard
+or use a phone as a joystick.
 
----
+Made as companion material for a tactical-robot operation and maintenance training course
+(Unit 2: drive and power systems). The program's user interface and the PDF guide are in **Thai**.
+This README and the code structure are documented in English.
 
-## สารบัญ
-1. [ไฟล์ในโครงการ](#1-ไฟล์ในโครงการ)
-2. [การติดตั้งและเปิดใช้งาน](#2-การติดตั้งและเปิดใช้งาน)
-3. [หลักการคำนวณ](#3-หลักการคำนวณ)
-4. [โปรแกรมบรรทัดคำสั่ง drive_calc.py](#4-โปรแกรมบรรทัดคำสั่ง-drive_calcpy)
-5. [โปรแกรม GUI drive_gui.py](#5-โปรแกรม-gui-drive_guipy)
-6. [แบบจำลอง 3D drive_sim3d.py](#6-แบบจำลอง-3d-drive_sim3dpy)
-7. [ผลเปรียบเทียบระบบขับเคลื่อน](#7-ผลเปรียบเทียบระบบขับเคลื่อน)
-8. [การทดสอบอัตโนมัติ test_drive.py](#8-การทดสอบอัตโนมัติ-test_drivepy)
-9. [โครงสร้างโค้ด (สำหรับผู้พัฒนาต่อ)](#9-โครงสร้างโค้ด-สำหรับผู้พัฒนาต่อ)
-10. [ข้อจำกัดและสมมติฐาน](#10-ข้อจำกัดและสมมติฐาน)
+**Requirements:** Python 3.8+ with Tkinter. No third-party packages.
 
 ---
 
-## 1. ไฟล์ในโครงการ
+## Contents
+1. [Files](#1-files)
+2. [Running](#2-running)
+3. [Design calculations](#3-design-calculations)
+4. [Command-line calculator](#4-command-line-calculator-drive_calcpy)
+5. [GUI calculator](#5-gui-calculator-drive_guipy)
+6. [3D simulator](#6-3d-simulator-drive_sim3dpy)
+7. [Drive-type comparison](#7-drive-type-comparison)
+8. [Automated tests](#8-automated-tests-test_drivepy)
+9. [Code structure](#9-code-structure)
+10. [Limitations and assumptions](#10-limitations-and-assumptions)
 
-| ไฟล์ | หน้าที่ |
+---
+
+## 1. Files
+
+| File | Purpose |
 |---|---|
-| `drive_calc.py` | ฟังก์ชันคำนวณทั้งหมด + โปรแกรมบรรทัดคำสั่ง |
-| `drive_gui.py` | หน้าต่างคำนวณแบบกรอกค่า พร้อมกราฟอัตราทด |
-| `drive_sim3d.py` | แบบจำลอง 3D: ระบบขับ 6 แบบ, สถานการณ์ 11 แบบ, ขับด้วย WASD, ทดสอบอัตโนมัติ |
-| `phone_joy.py` | เว็บเซิร์ฟเวอร์จอยมือถือ (Wi-Fi / USB) |
-| `test_drive.py` | ทดสอบความถูกต้องอัตโนมัติ (41 รายการ) |
-| `run_gui.bat` | ดับเบิลคลิกเพื่อเปิด GUI |
-| `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | คู่มือฉบับพิมพ์ (ต้นฉบับ `docs/guide.html`) |
-| `README.md` | เอกสารนี้ |
+| `drive_calc.py` | All design calculations + command-line tool |
+| `drive_gui.py` | Input-form calculator with gear-ratio charts |
+| `drive_sim3d.py` | 3D simulator: 6 drive types, 11 scenarios, WASD driving, automated test runs |
+| `phone_joy.py` | Phone-joystick web server (Wi-Fi / USB tethering) |
+| `test_drive.py` | Automated test suite (41 tests) |
+| `run_gui.bat` | Double-click launcher for the GUI (Windows) |
+| `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
+| `README.th.md` | Thai version of this README |
 
-## 2. การติดตั้งและเปิดใช้งาน
-
-**ความต้องการ:** Python 3.8 ขึ้นไป (มี Tkinter ในตัว) — ไม่ต้องติดตั้งไลบรารีเพิ่ม
-
-| วิธี | คำสั่ง / การทำงาน |
-|---|---|
-| ไอคอนเดสก์ท็อป | **"คำนวณระบบขับเคลื่อนหุ่นยนต์"** หรือ **"จำลอง 3D หุ่นยนต์"** |
-| ไฟล์ bat | ดับเบิลคลิก `run_gui.bat` |
-| บรรทัดคำสั่ง | `python drive_gui.py` · `python drive_sim3d.py` · `python drive_calc.py` |
-
-## 3. หลักการคำนวณ
-
-ลำดับการออกแบบ:
-
-```
-Requirement → แรงต้าน → แรงบิด/รอบ/กำลังที่ล้อ → เลือกมอเตอร์ → อัตราทดเกียร์
-→ ตรวจสอบ (แรงบิดพอ? ความเร็วพอ? กำลังพอ?) → Flipper → แบตเตอรี่
-```
-
-### 3.1 สูตร
-
-| ขั้น | สูตร |
-|---|---|
-| แรงต้านการหมุน | `F_r = Crr · m · g · cos θ` |
-| แรงต้านทางชัน | `F_g = m · g · sin θ` |
-| แรงเร่ง | `F_a = m · v / t_a` |
-| แรงต้านการเลี้ยว (สายพาน) | `F_t = μ_t · W · L / (4B)` |
-| แรงบิดต่อมอเตอร์ | `T = F_total · r · SF / n_motor` |
-| รอบล้อ | `n = v · 60 / (2π r)` |
-| กำลัง | `P = F_total · v` |
-| อัตราทดต่ำสุด (แรงบิดพอ) | `i ≥ T / (T_motor · η_gear)` |
-| อัตราทดสูงสุด (ความเร็วพอ) | `i ≤ n_motor / n_wheel` |
-| แรงบิด Flipper | `T = m · g · d · SF` |
-| แบตเตอรี่ | `E = (P_flat · duty + P_hotel) · t / DoD` |
-| มุมไต่สูงสุด (แรงยึดเกาะ) | `θ_max = atan(μ_eff − Crr)` |
-
-### 3.2 ตัวอย่าง (โจทย์ในเอกสาร)
-
-ข้อมูล: มวล 35 + payload 30 kg, r = 0.1 m, ทางชัน 17°, Crr = 0.2, v = 1 m/s, เร่ง 3 s, SF 1.5, มอเตอร์ 2 ตัว
-
-| รายการ | ผล |
-|---|---|
-| F_r / F_g / F_a | 122.0 / 186.4 / 21.7 N → **รวม 330.1 N** |
-| แรงบิดต่อมอเตอร์ (× SF) | **24.75 N·m** |
-| รอบล้อ / กำลังรวม | 95.5 rpm / 330 W |
-| มอเตอร์ | BLDC 150 W, 24 V, 5,000 rpm, 0.879 N·m, P_max 460 W |
-| ช่วงอัตราทด (η = 0.9) | **32 – 52 : 1** |
-| เกียร์ 30:1 ในเอกสาร | แรงบิด 23.73 N·m ✘ (−4.1%), ความเร็ว 6.28 km/h ✔ |
-| สายพาน (L 0.6, B 0.34) | แรงต้านการเลี้ยว 134.5 N → อัตราทด 45 – 52 : 1 |
-| Flipper (20 kg, d 0.25 m) | 73.6 N·m |
-| แบตเตอรี่ 2 ชม. | 249 Wh ≈ 10.4 Ah @ 24 V |
-
-> **หมายเหตุ:** สไลด์ในเอกสารคำนวณความเร็วที่เกียร์ 30:1 ได้ 3.14 km/h แต่สูตร `v = (n/i)·π·D` ให้ **6.28 km/h**
-> (ค่า 3.14 ได้เมื่อใช้ π·r แทน π·D) ควรตรวจสอบกับวิทยากร
-
-## 4. โปรแกรมบรรทัดคำสั่ง drive_calc.py
+## 2. Running
 
 ```bash
-python drive_calc.py                          # โจทย์ในเอกสาร
-python drive_calc.py --gear 36                # ตรวจสอบอัตราทด 36:1
-python drive_calc.py --slope 31 --payload 20  # เปลี่ยนข้อกำหนด
-python drive_calc.py --drive track            # สายพาน
-python drive_calc.py --help                   # ตัวเลือกทั้งหมด
+python drive_gui.py      # calculator GUI (opens the 3D simulator from a button)
+python drive_sim3d.py    # 3D simulator on its own
+python drive_sim3d.py --phone   # simulator with the phone joystick already on
+python drive_calc.py     # command-line report
+python test_drive.py     # run all tests
 ```
 
-| ตัวเลือก | ความหมาย | ค่าเริ่มต้น |
-|---|---|---|
-| `--mass` / `--payload` | มวลหุ่นยนต์ / น้ำหนักบรรทุก (kg) | 35 / 30 |
-| `--radius` | รัศมีล้อหรือ sprocket (m) | 0.1 |
-| `--slope` / `--crr` | ทางชัน 0–60° / สปส.แรงต้านการหมุน | 17 / 0.2 |
-| `--velocity` / `--accel-time` | ความเร็ว (m/s) / เวลาเร่ง (s) | 1.0 / 3 |
-| `--sf` / `--motors` | Safety Factor / จำนวนมอเตอร์ขับ | 1.5 / 2 |
-| `--drive` | `wheel` หรือ `track` | wheel |
-| `--track-length` / `--track-width` / `--mu-turn` | L, B, μ_t ของสายพาน | 0.6 / 0.34 / 0.5 |
-| `--gear` / `--gear-eff` | อัตราทดที่ตรวจ / ประสิทธิภาพเกียร์ | 30 / 0.9 |
-| `--motor-rpm` / `--motor-torque` / `--motor-maxpower` | ข้อมูลมอเตอร์ | 5000 / 0.879 / 460 |
-| `--flipper-mass` / `--flipper-cg` / `--hours` | Flipper และเวลาใช้งาน | 20 / 0.25 / 2 |
+## 3. Design calculations
 
-ค่าที่ผิด (เช่น 0 หรือติดลบ) จะถูกปฏิเสธพร้อมข้อความ เช่น `error: ความเร็วต้องมากกว่า 0`
+Design flow:
 
-## 5. โปรแกรม GUI drive_gui.py
+```
+Requirements → resistive forces → wheel torque / speed / power → motor selection → gear ratio
+→ checks (enough torque? enough speed? enough power?) → flipper → battery
+```
 
-- **ซ้าย:** เลือกล้อ/สายพาน และกรอกค่า 4 กลุ่ม — ผลคำนวณใหม่ทันที
-- **การ์ดสรุป 4 ใบ:** แรงบิด, ความเร็ว, กำลัง, ช่วงอัตราทด (เขียว = ผ่าน, แดง = ไม่ผ่าน)
-- **กราฟ:** แรงบิด–อัตราทด และความเร็ว–อัตราทด · **พื้นเขียว = ช่วงอัตราทดที่ผ่านทั้งสองเงื่อนไข**
-- **ปุ่ม:** รีเซ็ตเป็นโจทย์เอกสาร · ใช้อัตราทดที่แนะนำ · **▶ เปิดแบบจำลอง 3D** (ส่งค่าปัจจุบันไปด้วย)
+### 3.1 Formulas
 
-## 6. แบบจำลอง 3D drive_sim3d.py
-
-### 6.1 ระบบขับเคลื่อน 6 แบบ
-
-| ระบบ | ลักษณะ | ปีนขั้นได้* | ข้ามช่องได้* | หมายเหตุ |
-|---|---|---|---|---|
-| Differential 2 ล้อ + ล้อพยุง | 2 ล้อขับ + caster | 0.6 r | 1.2 r | น้ำหนักบนล้อขับ 80% |
-| Skid-steer 4WD | 4 ล้อขับ เลี้ยวด้วยการไถล | 0.9 r | 1.6 r | มีแรงต้านการเลี้ยว |
-| Ackermann | เลี้ยวด้วยล้อหน้าแบบรถยนต์ | 0.9 r | 1.6 r | ขับล้อหลัง, หมุนรอบตัวไม่ได้, รัศมีเลี้ยว ≈ 0.6 ม. |
-| Mecanum | เคลื่อนที่ได้ทุกทิศ (holonomic) | 0.35 r | 0.8 r | แรงยึดเกาะ ×0.5, Crr ×1.5, ประสิทธิภาพ 85% |
-| สายพาน | สายพาน 2 ข้าง | r | 0.45 L | แรงต้านการเลี้ยวเต็ม |
-| สายพาน + Flipper | Hybrid แบบ D-EMPIR | r + L_f·sin φ | 0.45 (L + 2L_f·cos φ) | ปรับมุม Flipper φ ได้ |
-
-\* r = รัศมีล้อ, L = ความยาวสายพาน, L_f = 306 มม. (ความยาว Flipper ตามเอกสาร)
-
-### 6.2 สถานการณ์ 11 แบบ
-
-| สถานการณ์ | รายละเอียด | วัดอะไร |
-|---|---|---|
-| สนามรวม (ขับอิสระ) | ทางลาด + ขั้น + บันได 3 เลน | ขับเล่น / ทดสอบรวม 3 รายการ |
-| ทางลาด (ตามหน้าหลัก) | มุมจากค่าทางชันใน GUI, Crr จากหน้าหลัก | ไต่ขึ้น–ลง จากหยุดนิ่ง |
-| ไต่ลาดหลายระดับ | คอนกรีต ยาว 3 ม. มุม 10/20/30/35/40° | มุมชันสุดที่ไต่ได้ |
-| ขั้นต่างระดับ | 5–30 ซม. ทีละ 5 ซม. | ความสูงขั้นสูงสุด (Hurdles) |
-| บันได | 4 ขั้น ลูกตั้ง 17 / ลูกนอน 28 ซม. ขึ้น–ลง | Stair/Landing |
-| ข้ามช่องว่าง | คูลึก 40 ซม. กว้าง 10–50 ซม. | ความกว้างช่องสูงสุด (Gaps) |
-| ช่องแคบ | ช่องกว้าง 80/60/50/40 ซม. | ความกว้างตัวหุ่นยนต์ |
-| พื้นผิว 7 แบบ | คอนกรีต หญ้าสั้น หญ้าสูง ลูกรัง หินเกล็ด ทราย โคลน | ความเร็ว พลังงาน การลื่นไถลต่อพื้นผิว |
-| สลาลอม | กรวย 5 อัน ห่าง 2 ม. | ความคล่องตัว จำนวนครั้งที่ชน |
-| หมุนรอบตัว 360° | พื้นที่โล่ง | Zero turning radius |
-| ภารกิจ EOD | สลาลอมบนหญ้า → ลาด 15° ขึ้นแท่น 30 ซม. → ทราย → ช่องแคบ 70 ซม. → หยุดหน้าวัตถุ ≤ 0.8 ม. | ความสำเร็จของภารกิจ |
-
-ค่าพื้นผิว (ประมาณ):
-
-| พื้นผิว | Crr ล้อ | Crr สายพาน | μ ล้อ | μ สายพาน |
-|---|---|---|---|---|
-| คอนกรีต | 0.02 | 0.04 | 0.80 | 0.80 |
-| หญ้าสั้น | 0.08 | 0.07 | 0.55 | 0.70 |
-| หญ้าสูง | 0.20 | 0.12 | 0.45 | 0.60 |
-| ลูกรัง | 0.12 | 0.08 | 0.50 | 0.75 |
-| หินเกล็ด | 0.18 | 0.10 | 0.45 | 0.75 |
-| ทราย | 0.30 | 0.15 | 0.35 | 0.55 |
-| โคลน | 0.35 | 0.20 | 0.20 | 0.40 |
-
-### 6.3 การควบคุม (ใช้ได้ทั้งแป้นไทย/อังกฤษ และ Caps Lock)
-
-| ปุ่ม | ทั่วไป | Mecanum | Ackermann | สายพาน + Flipper |
-|---|---|---|---|---|
-| **W / S** | เดินหน้า / ถอย | เดินหน้า / ถอย | เดินหน้า / ถอย | เดินหน้า / ถอย |
-| **A / D** | เลี้ยว (กดอย่างเดียว = หมุนรอบตัว) | **สไลด์ข้าง** | **หักพวงมาลัย** | เลี้ยว |
-| **Q / E** | — | **หมุนตัว** | — | **Flipper ขึ้น / ลง** |
-| **Space / R** | หยุด / รีเซ็ต | ← | ← | ← |
-| **V** | เปลี่ยนมุมมอง (ติดตาม → FPV → มุมสูง) | ← | ← | ← |
-| **J / L / I / K** | หมุนกล้องบนหุ่นยนต์ ซ้าย / ขวา / ขึ้น / ลง (±30°, กดแล้วสลับเป็น FPV อัตโนมัติ) | ← | ← | ← |
-| เมาส์ลาก / ล้อเมาส์ | หมุนกล้อง / ซูม | ← | ← | ← |
-
-ถ้ากดแล้วไม่ขยับ ให้คลิกที่ภาพ 3D หนึ่งครั้ง
-
-### มุมมองกล้องและ FOV
-
-| มุมมอง (กด **V** หรือเลือกในแท็บ ควบคุม) | การใช้งาน |
+| Quantity | Formula |
 |---|---|
-| **ติดตาม (บุคคลที่ 3)** | ลากเมาส์ = หมุนรอบหุ่นยนต์ · ล้อเมาส์ = ซูม |
-| **กล้องบนหุ่นยนต์ (FPV)** | มองจากกล้องบนเสา (เหมือนจอผู้ควบคุม EOD) · **J/L = หันซ้าย/ขวา · I/K = เงย/ก้ม** (กดค้าง, จำกัด **±30°**) · ลากเมาส์ได้เช่นกัน · ล้อเมาส์ = ปรับ FOV · R = รีเซ็ตมุมกล้อง |
-| **มุมสูง** | มองลงจากด้านบน หัวหุ่นยนต์ชี้ขึ้นจอเสมอ |
+| Rolling resistance | `F_r = Crr · m · g · cos θ` |
+| Grade resistance | `F_g = m · g · sin θ` |
+| Acceleration force | `F_a = m · v / t_a` |
+| Turning resistance (tracks) | `F_t = μ_t · W · L / (4B)` |
+| Torque per motor | `T = F_total · r · SF / n_motor` |
+| Wheel speed | `n = v · 60 / (2π r)` |
+| Power | `P = F_total · v` |
+| Minimum ratio (torque) | `i ≥ T / (T_motor · η_gear)` |
+| Maximum ratio (speed) | `i ≤ n_motor / n_wheel` |
+| Flipper torque | `T = m · g · d · SF` |
+| Battery energy | `E = (P_flat · duty + P_hotel) · t / DoD` |
+| Max climbable slope (traction) | `θ_max = atan(μ_eff − Crr)` |
 
-แถบ **มุมกล้อง FOV 30–120°** ใช้ได้ทุกมุมมอง: ค่าน้อย = ซูมเข้า (เหมือนเลนส์เทเล) ค่ามาก = มุมกว้าง (เหมือนกล้อง fisheye)
-บนจอยมือถือมีปุ่ม **📷 มุมมอง** สลับมุมได้เช่นกัน
+### 3.2 Worked example (course exercise)
 
-### 6.4 การทดสอบในแบบจำลอง
+Inputs: robot 35 kg + payload 30 kg, r = 0.1 m, 17° slope, Crr = 0.2, v = 1 m/s, 3 s acceleration, SF 1.5, 2 motors.
 
-1. เลือก **ระบบขับเคลื่อน** และ **สถานการณ์** จากเมนูด้านขวา แล้วกด **✔ ตกลง** (กด **ยกเลิก** เพื่อคืนค่าเดิม) — หลังกดตกลงบังคับด้วย WASD ได้ทันที
-2. **▶ ทดสอบอัตโนมัติ** — หุ่นยนต์ขับเองตามเส้นทาง (จุดสีน้ำเงิน) แล้วรายงานใน Log:
-   ผ่าน/ไม่ผ่าน, เวลา, ระยะ, ความเร็วเฉลี่ย, พลังงาน (Wh), แรงบิดสูงสุด (% nominal), % ลื่นไถล, จำนวนครั้งที่ชน
-   และผลแยกแต่ละช่วง (เช่น ขั้น 5 ซม. ✔, 10 ซม. ✘)
-3. **⚖ เทียบทุกระบบขับ** — รันสถานการณ์เดียวกันกับทั้ง 6 ระบบ (ไม่แสดงภาพ ใช้เวลาไม่กี่วินาที)
-   แล้วแสดงตารางเปรียบเทียบในหน้าต่างใหม่
-4. **■ หยุด** — ยกเลิกการทดสอบ
-
-**เงื่อนไขไม่ผ่าน:** ติดสิ่งกีดขวางเกิน 2 วินาที · ไม่เคลื่อนที่เกิน 5 ซม. ใน 3 วินาที (รายงานสาเหตุ: ลื่นไถล / แรงบิดไม่พอ) · เกินเวลา · แบตเตอรี่หมด
-
-**หน้าจอ:** ภาพ 3D มีแถบสถานะมุมล่างซ้าย (ความเร็ว มุมเอียง แรงบิด แบต พื้นผิว) ·
-แผงขวาแบ่ง 3 แท็บ **ควบคุม / ค่าที่วัดได้ / ผลทดสอบ** (สลับไปแท็บผลทดสอบเองเมื่อเริ่มทดสอบ) ·
-หน้าต่างปรับขนาดให้พอดีจออัตโนมัติ
-
-**ค่าที่แสดง (Telemetry):** ความเร็วรวม/ซ้าย/ขวา/ข้าง, พื้นผิว (Crr, μ), มุมเอียงตัว, กำลังไฟฟ้า, แบตเตอรี่ %,
-ความร้อนมอเตอร์, ความสามารถปีนขั้น/ข้ามช่อง, ความกว้างตัว/รัศมีเลี้ยว, แถบแรงบิดมอเตอร์ซ้าย–ขวา, สถานะ
-
-### 6.5 ใช้มือถือเป็นจอย (Wi-Fi / USB) — `phone_joy.py`
-
-1. ในแบบจำลอง 3D แท็บ **ควบคุม** → กด **เปิดจอยมือถือ** (หรือรัน `python drive_sim3d.py --phone`)
-2. มือถือกับคอมต้องอยู่เครือข่ายเดียวกัน แบบใดแบบหนึ่ง:
-   - **Hotspot มือถือ:** คอมต่อ Wi-Fi ของมือถือ → ใช้ลิงก์ที่ขึ้นว่า `Wi-Fi`
-   - **USB tethering:** เสียบสาย USB แล้วเปิด "เชื่อมต่ออินเทอร์เน็ตผ่าน USB" ในมือถือ → ใช้ลิงก์ `USB`
-   - **Wi-Fi วงเดียวกัน:** มือถือและคอมต่อเราเตอร์เดียวกัน
-3. เปิดลิงก์ในเบราว์เซอร์มือถือ เช่น `http://192.168.43.10:8765/?k=1234` (รหัส 4 หลักแสดงในโปรแกรม)
-4. **ติดตั้งเป็นแอป:** ใน Chrome กด ⋮ → **เพิ่มลงในหน้าจอหลัก** จะได้ไอคอน "จอยหุ่นยนต์" เปิดแบบเต็มจอ
-   รหัสถูกเก็บไว้ในไฟล์ `~/.drive_sim_phone.json` จึงคงเดิมทุกครั้ง ไอคอนใช้ได้ตลอดถ้า IP ของคอมไม่เปลี่ยน
-   (ถ้าเปลี่ยน ให้เปิดลิงก์ใหม่แล้วเพิ่มไอคอนใหม่)
-
-| บนมือถือ | การทำงาน |
+| Item | Result |
 |---|---|
-| จอยซ้าย | ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว (Mecanum = สไลด์ข้าง, Ackermann = หักพวงมาลัย) |
-| ⟲ / ⟳ | หมุนตัว (เฉพาะ Mecanum) |
-| Flipper ขึ้น/ลง | เฉพาะสายพาน + Flipper |
-| ■ หยุด / ↺ รีเซ็ต | หยุดทันที (รวมถึงหยุดการทดสอบอัตโนมัติ) / กลับจุดเริ่ม |
-| ความไวจอย | จำกัดความเร็ว 20–100% |
-| ⛶ เต็มจอ | เต็มจอและล็อกแนวนอน |
+| F_r / F_g / F_a | 122.0 / 186.4 / 21.7 N → **330.1 N total** |
+| Torque per motor (× SF) | **24.75 N·m** |
+| Wheel speed / total power | 95.5 rpm / 330 W |
+| Motor | BLDC 150 W, 24 V, 5,000 rpm, 0.879 N·m, P_max 460 W |
+| Valid gear-ratio range (η = 0.9) | **32 – 52 : 1** |
+| 30:1 gearbox from the course | torque 23.73 N·m ✘ (−4.1%), speed 6.28 km/h ✔ |
+| Tracks (L 0.6 m, B 0.34 m) | turning resistance 134.5 N → ratio 45 – 52 : 1 |
+| Flipper (20 kg, d 0.25 m) | 73.6 N·m |
+| Battery for 2 h | 249 Wh ≈ 10.4 Ah @ 24 V |
 
-**ความปลอดภัย:** ต้องมีรหัส 4 หลัก · ถ้าไม่ได้รับคำสั่งเกิน 0.4 วินาที (หลุดสัญญาณ/ปิดจอ) หุ่นยนต์หยุดเอง (dead-man)
-· ถ้า Windows ถามเรื่อง Firewall ครั้งแรก ให้กด **อนุญาต (Allow)**
+> **Note:** the course slides give 3.14 km/h at 30:1, but `v = (n/i)·π·D` gives **6.28 km/h**.
+> The 3.14 figure comes from using π·r instead of π·D.
 
-## 7. ผลเปรียบเทียบระบบขับเคลื่อน
+## 4. Command-line calculator (`drive_calc.py`)
 
-ค่าโจทย์ในเอกสาร (65 kg, r = 0.1 m, เกียร์ 30:1, มอเตอร์ 150 W × 2, ความเร็วสั่ง 1 m/s):
+```bash
+python drive_calc.py                          # course exercise
+python drive_calc.py --gear 36                # check a 36:1 ratio
+python drive_calc.py --slope 31 --payload 20  # change requirements
+python drive_calc.py --drive track            # tracked vehicle
+python drive_calc.py --help                   # all options
+```
 
-| สถานการณ์ | Diff 2 ล้อ | Skid 4WD | Ackermann | Mecanum | สายพาน | สายพาน+Flipper |
+| Option | Meaning | Default |
+|---|---|---|
+| `--mass` / `--payload` | Robot mass / payload (kg) | 35 / 30 |
+| `--radius` | Wheel or sprocket radius (m) | 0.1 |
+| `--slope` / `--crr` | Slope 0–60° / rolling-resistance coefficient | 17 / 0.2 |
+| `--velocity` / `--accel-time` | Speed (m/s) / acceleration time (s) | 1.0 / 3 |
+| `--sf` / `--motors` | Safety factor / number of drive motors | 1.5 / 2 |
+| `--drive` | `wheel` or `track` | wheel |
+| `--track-length` / `--track-width` / `--mu-turn` | Track L, B, μ_t | 0.6 / 0.34 / 0.5 |
+| `--gear` / `--gear-eff` | Ratio to check / gearbox efficiency | 30 / 0.9 |
+| `--motor-rpm` / `--motor-torque` / `--motor-maxpower` | Motor data | 5000 / 0.879 / 460 |
+| `--flipper-mass` / `--flipper-cg` / `--hours` | Flipper and operating time | 20 / 0.25 / 2 |
+
+Invalid input, such as zero or negative values, is rejected with an error message instead of crashing.
+
+## 5. GUI calculator (`drive_gui.py`)
+
+- **Left panel:** choose wheels or tracks and edit the 4 groups of inputs. Results update immediately.
+- **4 summary cards:** torque, speed, power and gear-ratio range (green = pass, red = fail).
+- **Charts:** torque vs. ratio and speed vs. ratio. **The green band is the range that satisfies both.**
+- **Buttons:** reset to the course exercise · apply the recommended ratio · **▶ open the 3D simulator** with the current values.
+
+## 6. 3D simulator (`drive_sim3d.py`)
+
+Pure-Tkinter 3D renderer (painter's algorithm with near-plane clipping) plus a physics model running at 120 Hz.
+The physics uses the motor, gearbox and mass from the calculator.
+
+### 6.1 Drive types
+
+| Drive | Description | Max step* | Max gap* | Notes |
+|---|---|---|---|---|
+| Differential 2-wheel + caster | 2 driven wheels + caster | 0.6 r | 1.2 r | 80% of weight on driven wheels |
+| Skid-steer 4WD | 4 driven wheels, turns by skidding | 0.9 r | 1.6 r | Turning resistance |
+| Ackermann | Car-like front-wheel steering | 0.9 r | 1.6 r | Rear-wheel drive, cannot spin in place, min turn radius ≈ 0.6 m |
+| Mecanum | Holonomic, moves in any direction | 0.35 r | 0.8 r | Traction ×0.5, Crr ×1.5, 85% efficiency |
+| Tracks | Two tracks | r | 0.45 L | Full turning resistance |
+| Tracks + flippers | Hybrid, D-EMPIR style | r + L_f·sin φ | 0.45 (L + 2L_f·cos φ) | Adjustable flipper angle φ |
+
+\* r = wheel radius, L = track length, L_f = 306 mm flipper length.
+
+### 6.2 Scenarios
+
+| Scenario | Layout | Measures |
+|---|---|---|
+| Free drive | Ramp + step + stairs in 3 lanes | Free driving / 3-part test |
+| Ramp (from calculator) | Slope and Crr from the GUI | Climb and descend from standstill |
+| Slope ladder | 3 m concrete ramps at 10/20/30/35/40° | Steepest climbable slope |
+| Steps | 5–30 cm in 5 cm increments | Maximum step height (hurdles) |
+| Stairs | 4 steps, 17 cm rise / 28 cm run, up and down | Stair / landing |
+| Gaps | 40 cm deep ditches, 10–50 cm wide | Maximum gap width |
+| Narrow passage | 80/60/50/40 cm openings | Vehicle width |
+| 7 surfaces | Concrete, short grass, tall grass, laterite, gravel, sand, mud | Speed, energy and slip per surface |
+| Slalom | 5 cones 2 m apart | Manoeuvrability, collisions |
+| 360° spin | Open area | Zero turning radius |
+| EOD mission | Slalom on grass → 15° ramp to a 30 cm platform → sand → 70 cm corridor → stop ≤ 0.8 m from the object | Mission success |
+
+Approximate surface values:
+
+| Surface | Crr wheel | Crr track | μ wheel | μ track |
+|---|---|---|---|---|
+| Concrete | 0.02 | 0.04 | 0.80 | 0.80 |
+| Short grass | 0.08 | 0.07 | 0.55 | 0.70 |
+| Tall grass | 0.20 | 0.12 | 0.45 | 0.60 |
+| Laterite | 0.12 | 0.08 | 0.50 | 0.75 |
+| Gravel | 0.18 | 0.10 | 0.45 | 0.75 |
+| Sand | 0.30 | 0.15 | 0.35 | 0.55 |
+| Mud | 0.35 | 0.20 | 0.20 | 0.40 |
+
+### 6.3 Controls
+
+Keys are mapped by physical key position, so they work on both Thai and English keyboard layouts.
+
+| Key | General | Mecanum | Ackermann | Tracks + flippers |
+|---|---|---|---|---|
+| **W / S** | Forward / reverse | ← | ← | ← |
+| **A / D** | Turn (alone = spin in place) | **Strafe** | **Steer** | Turn |
+| **Q / E** | — | **Rotate** | — | **Flippers up / down** |
+| **Space / R** | Stop / reset | ← | ← | ← |
+| **V** | Cycle view (follow → FPV → top) | ← | ← | ← |
+| **J / L / I / K** | Pan the onboard camera left / right / tilt up / down (±30°, switches to FPV) | ← | ← | ← |
+| Mouse drag / wheel | Rotate camera / zoom (FOV in FPV) | ← | ← | ← |
+
+### 6.4 Camera views and FOV
+
+| View | Use |
+|---|---|
+| **Follow (third person)** | Drag = orbit the robot · wheel = zoom |
+| **Onboard camera (FPV)** | View from the mast camera, like an EOD operator console · J/L/I/K or drag = pan/tilt (limited to **±30°**) · wheel = FOV · R = reset |
+| **Top-down** | Looking straight down, robot heading always up |
+
+The **FOV slider (30–120°)** works in every view: low values zoom in like a telephoto lens, high values give a wide angle.
+
+### 6.5 Testing in the simulator
+
+1. Pick a **drive type** and **scenario** from the right-hand menus and press **✔ OK** to apply (or **Cancel**).
+2. **▶ Auto test:** the robot follows the route by itself and logs the results:
+   - pass/fail, time, distance, average speed
+   - energy (Wh), peak torque (% of nominal), slip %, collisions
+   - a result for each section, e.g. step 5 cm ✔, 10 cm ✘
+3. **⚖ Compare all drives:** runs the same scenario headless for all 6 drive types and shows a comparison table.
+4. **■ Stop:** cancels the test.
+
+**A run fails if:**
+- the robot is blocked for more than 2 s
+- it moves less than 5 cm in 3 s (reported as slip or insufficient torque)
+- the time limit is reached
+- the battery runs out
+
+**Telemetry shown:**
+- speed: total, left, right and lateral
+- surface (Crr, μ) and body pitch
+- electrical power, battery % and motor heat
+- step and gap capability
+- vehicle width and turning radius
+- left/right motor torque bars and status
+
+### 6.6 Phone as a joystick (`phone_joy.py`)
+
+1. In the simulator's **Controls** tab, press **Open phone joystick**, or start with `--phone`.
+2. Put the phone and PC on the same network:
+   - **Phone hotspot:** the PC joins the phone's Wi-Fi.
+   - **USB tethering:** plug in the phone and enable USB tethering on it.
+   - **Shared Wi-Fi:** both devices on the same router.
+3. Open the link shown in the program in the phone's browser, e.g. `http://192.168.43.10:8765/?k=1234`.
+4. **Install as an app:** in Chrome, ⋮ → *Add to Home screen*. It then opens full screen.
+   The 4-digit code is saved in `~/.drive_sim_phone.json`, so it stays the same between runs.
+
+| On the phone | Action |
+|---|---|
+| Joystick | Up/down = forward/reverse · left/right = turn (strafe on Mecanum, steer on Ackermann) |
+| ⟲ / ⟳ | Rotate (Mecanum only) |
+| Flipper up/down | Tracks + flippers only |
+| ■ Stop / ↺ Reset / 📷 View | Stop immediately (also cancels auto tests) / back to start / cycle camera view |
+| Sensitivity | Limits speed to 20–100% |
+| ⛶ Full screen | Full screen, locked to landscape |
+
+**Safety:**
+- A 4-digit code is required.
+- A **dead-man timeout** stops the robot if no command arrives for 0.4 s, for example when Wi-Fi drops or the screen turns off.
+- Windows may show a firewall prompt the first time. Allow it on the network you use.
+- Uses only the Python standard library (HTTP polling at 20 Hz).
+
+## 7. Drive-type comparison
+
+Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1 m/s command):
+
+| Scenario | Diff 2-wheel | Skid 4WD | Ackermann | Mecanum | Tracks | Tracks + flippers |
 |---|---|---|---|---|---|---|
-| สนามรวม (ลาด/ขั้น/บันได) | 1/3 | 1/3 | 0/3 | 0/3 | 1/3 | **3/3** |
-| ทางลาด 17° (Crr 0.2) | ✔ | ✔ | ✘ ลื่น | ✘ ลื่น | ✔ | ✔ |
-| ไต่ลาด 10–40° (คอนกรีต) | ถึง 30° | ถึง 35° | ถึง 20° | ถึง 20° | ถึง 35° | ถึง 35° |
-| ขั้นต่างระดับ | 5 ซม. | 5 ซม. | 5 ซม. | — | 10 ซม. | **30 ซม.** |
-| บันได 17 ซม. | ✘ | ✘ | ✘ | ✘ | ✘ | **✔** |
-| ข้ามช่องว่าง | 10 ซม. | 10 ซม. | 10 ซม. | — | 20 ซม. | **50 ซม.** |
-| ช่องแคบ (ผ่านได้แคบสุด) | 50 ซม. | 50 ซม. | 50 ซม. | 50 ซม. | 50 ซม. | 60 ซม. |
-| พื้นผิว 7 แบบ (ติดที่) | ทราย | โคลน | ทราย | หินเกล็ด | **ผ่านหมด** | **ผ่านหมด** |
-| สลาลอม | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
-| หมุนรอบตัว 360° | ✔ | ✔ | ✘ | ✔ | ✔ | ✔ |
-| ภารกิจ EOD | ✔ | ✔ | ✘ ทราย | ✘ ทราย | ✔ | ✔ |
+| Free drive (ramp/step/stairs) | 1/3 | 1/3 | 0/3 | 0/3 | 1/3 | **3/3** |
+| 17° ramp (Crr 0.2) | ✔ | ✔ | ✘ slip | ✘ slip | ✔ | ✔ |
+| Slope ladder 10–40° (concrete) | up to 30° | up to 35° | up to 20° | up to 20° | up to 35° | up to 35° |
+| Steps | 5 cm | 5 cm | 5 cm | — | 10 cm | **30 cm** |
+| Stairs (17 cm rise) | ✘ | ✘ | ✘ | ✘ | ✘ | **✔** |
+| Gaps | 10 cm | 10 cm | 10 cm | — | 20 cm | **50 cm** |
+| Narrowest passage | 50 cm | 50 cm | 50 cm | 50 cm | 50 cm | 60 cm |
+| 7 surfaces (stuck on) | sand | mud | sand | gravel | **all passed** | **all passed** |
+| Slalom | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
+| 360° spin | ✔ | ✔ | ✘ | ✔ | ✔ | ✔ |
+| EOD mission | ✔ | ✔ | ✘ sand | ✘ sand | ✔ | ✔ |
 
-**ข้อสรุป:** สอดคล้องกับผลทดสอบจริงในเอกสาร — ระบบล้อขึ้นบันไดไม่ได้และอ่อนบนทราย
-ส่วนสายพาน + Flipper ข้ามสิ่งกีดขวางได้ดีที่สุด แลกกับตัวที่กว้างกว่า (เข้าช่องแคบได้น้อยกว่า)
-และแรงบิดตอนเลี้ยวที่สูงกว่า
+**Takeaway:**
+- These results match the field-test results presented in the course.
+- Wheeled robots cannot climb stairs and struggle on sand.
+- Tracks with flippers handle obstacles best. The price is a wider body, so the narrowest passage is wider, and higher torque when turning.
+- The climbable slopes agree with `θ_max = atan(μ_eff − Crr)`.
 
-## 8. การทดสอบอัตโนมัติ test_drive.py
+## 8. Automated tests (`test_drive.py`)
 
 ```bash
 python test_drive.py
 ```
 
-41 รายการ:
-- **การคำนวณ (7):** เทียบกับการคำนวณด้วยมือ (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h ฯลฯ)
-- **สถานการณ์จำลอง (23):** ระบบขับ × สถานการณ์ ตามผลที่คาด รวมมุมไต่สูงสุดตาม `θ_max = atan(μ − Crr)`
-- **ขีดจำกัด (2):** ช่องแคบตามความกว้างตัว, ความสูงขั้นสูงสุด
-- **ความทนทาน (5):** ทุกระบบ × ทุกสถานการณ์ไม่มีค่าเพี้ยน, ค่าผิดถูกปฏิเสธ, มอเตอร์ร้อน (hysteresis), แบตหมดแล้วหยุด, แบตลดลงเมื่อขับ
-- **เปลี่ยนระบบขับ (1):** ต้องกดตกลงก่อนจึงเปลี่ยน และกด W แล้วเคลื่อนที่ได้ทันทีทุกระบบ
-- **จอยมือถือ (1):** รหัสผิดถูกปฏิเสธ, จอยขึ้นแล้วเดินหน้า, หลุดสัญญาณแล้วหยุดเอง
-- **มุมมอง (1):** 3 มุมมอง × FOV 30/70/120° × ทุกระบบ × ทุกสถานการณ์วาดได้, ลากเมาส์/ล้อเมาส์ใน FPV
-- **GUI (1):** เปิดหน้าต่าง สลับทุกระบบ × ทุกสถานการณ์ ทดสอบอัตโนมัติ และเปรียบเทียบ โดยไม่มี error
+41 tests:
+- **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
+- **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
+- **Limits (2):** narrow passage vs. width, maximum step height
+- **Robustness (5):**
+  - no non-finite values for any drive × scenario
+  - invalid input rejected
+  - motor overheat hysteresis
+  - stop on empty battery
+  - battery drains while driving
+- **Drive switching (1):** applies only on OK, and the robot drives with W right after, for every drive type
+- **Phone joystick (1):** wrong code rejected, joystick drives the robot, dead-man stop
+- **Views (1):**
+  - 3 views × FOV 30/70/120° × every drive type and scenario render
+  - FPV mouse controls
+  - IJKL camera limited to ±30°
+- **GUI (1):** opens the windows, cycles every drive type and scenario, runs auto test and compare without errors
 
-ผลปัจจุบัน: **ผ่าน 41/41** — รันทุกครั้งหลังแก้โค้ด
+## 9. Code structure
 
-## 9. โครงสร้างโค้ด (สำหรับผู้พัฒนาต่อ)
-
-| ส่วน | ไฟล์ | คำอธิบาย |
+| Part | File | Description |
 |---|---|---|
-| `Requirement`, `Motor`, `Flipper` | drive_calc.py | dataclass ข้อมูลนำเข้า |
-| `forces`, `wheel_requirements`, `gear_range`, `check_gear`, `battery`, `validate` | drive_calc.py | ฟังก์ชันคำนวณ |
-| `DRIVES`, `SURFACES` | drive_sim3d.py | ตารางพารามิเตอร์ระบบขับ / พื้นผิว — **เพิ่มชนิดใหม่ได้ที่นี่** |
-| `World` | drive_sim3d.py | ฉาก: `ramp`, `block`, `stair`, `ditch`, `wall`, `surface`, `label` |
-| `build_scenario(key, slope, step_h)` | drive_sim3d.py | สร้างสถานการณ์ — **เพิ่มสถานการณ์ใหม่ได้ที่นี่** และใส่ชื่อใน `SCENARIOS` |
-| `Robot.step(world, (fwd, turn, strafe), v_cmd, dt)` | drive_sim3d.py | ฟิสิกส์ 1 ขั้นเวลา |
-| `AutoRunner`, `simulate(...)` | drive_sim3d.py | ขับอัตโนมัติตามเส้นทาง + ให้คะแนน (ใช้ได้โดยไม่เปิดหน้าต่าง) |
-| `Sim3D` | drive_sim3d.py | หน้าต่าง 3D (Tkinter Canvas, painter's algorithm) |
+| `Requirement`, `Motor`, `Flipper` | drive_calc.py | Input dataclasses |
+| `forces`, `wheel_requirements`, `gear_range`, `check_gear`, `battery`, `validate` | drive_calc.py | Calculations |
+| `DRIVES`, `SURFACES` | drive_sim3d.py | Drive-type and surface parameter tables. **Add new types here.** |
+| `World` | drive_sim3d.py | Scene builder: `ramp`, `block`, `stair`, `ditch`, `wall`, `surface`, `label` |
+| `build_scenario(key, slope, step_h)` | drive_sim3d.py | Scenario definitions. **Add new scenarios here** and list them in `SCENARIOS`. |
+| `Robot.step(world, (fwd, turn, strafe), v_cmd, dt)` | drive_sim3d.py | One physics step |
+| `AutoRunner`, `simulate(...)` | drive_sim3d.py | Route following + scoring; also works headless |
+| `Sim3D` | drive_sim3d.py | 3D window (Tkinter Canvas) |
+| `PhoneServer` | phone_joy.py | Phone joystick HTTP server and page |
 
-ตัวอย่างใช้งานแบบไม่เปิดหน้าต่าง:
+Headless example:
 
 ```python
 from drive_calc import Requirement, Motor
@@ -298,10 +322,14 @@ for dtype in sim.DRIVES:
     print(dtype, res[0]["ok"], res[0]["why"])
 ```
 
-## 10. ข้อจำกัดและสมมติฐาน
+## 10. Limitations and assumptions
 
-- เป็น **แบบจำลองเชิงแนวคิด** เพื่อการเรียนรู้และประเมินเบื้องต้น ไม่ใช่การวิเคราะห์ multibody dynamics
-- ข้ามขั้น/ช่องว่างตัดสินด้วยเกณฑ์เรขาคณิต ไม่ได้คำนวณแรงบิดที่ต้องใช้ปีนและการพลิกคว่ำ
-- แรงต้านการเลี้ยวใช้แบบจำลอง `μ·W·L/4`; ค่า Crr และ μ ของพื้นผิวเป็นค่าประมาณ
-- ค่าสมมติ: η_gear = 0.9, μ_t = 0.5, ข้อมูล Flipper, duty 40%, อุปกรณ์ 40 W, แรงบิดสูงสุดมอเตอร์ 3 × nominal
-- ผลที่ได้ควรยืนยันด้วย CAD/CAE (FEA) และการทดสอบภาคสนามตามมาตรฐาน TOP 2-2-540 / ASTM F45 / กมย.กห. 5/2564
+- This is a **conceptual model** for learning and first-pass sizing, not a multibody-dynamics analysis.
+- Step and gap crossing are decided by geometric criteria. The climbing torque and tip-over are not computed.
+- Turning resistance uses the `μ·W·L/4` model. The surface Crr and μ values are approximate.
+- Assumed values:
+  - η_gear = 0.9, μ_t = 0.5
+  - flipper data
+  - 40% duty cycle, 40 W hotel load
+  - motor peak torque 3 × nominal
+- Confirm results with CAD/CAE (FEA) and field tests, for example to TOP 2-2-540 or ASTM F45 standards.
