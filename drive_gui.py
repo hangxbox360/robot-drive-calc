@@ -8,9 +8,11 @@ import math
 import tkinter as tk
 from tkinter import ttk
 
+import i18n
 from drive_calc import (Requirement, Motor, Flipper, forces, wheel_requirements,
                         gear_range, check_gear, validate, flipper_torque, battery)
 
+i18n.install()
 FONT = ("Leelawadee UI", 10)
 FONT_B = ("Leelawadee UI", 10, "bold")
 FONT_H = ("Leelawadee UI", 12, "bold")
@@ -50,8 +52,9 @@ FIELDS = {
 
 
 class App(tk.Tk):
-    def __init__(self):
+    def __init__(self, state=None):
         super().__init__()
+        self.restart = None              # ตั้งค่าเมื่อสลับภาษา: (ค่าที่กรอก, สถานะแบบจำลอง)
         self.title("คำนวณระบบขับเคลื่อนหุ่นยนต์ — Drive System Calculator")
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         self.geometry(f"{min(1280, sw - 20)}x{min(800, sh - 90)}+5+5")
@@ -64,34 +67,55 @@ class App(tk.Tk):
         self.drive = tk.StringVar(value="wheel")
         self._build_inputs()
         self._build_outputs()
+        if state:
+            self.drive.set(state["drive"])
+            for k, val in state["vars"].items():
+                if k in self.vars:
+                    self.vars[k][0].set(val)
         self.after(50, self.recalc)
+        if state and state.get("sim") is not None:
+            self.after(300, lambda: self.open_sim(state["sim"]))
+
+    def toggle_lang(self):
+        """สลับ ไทย/English: เก็บค่าที่กรอกและแบบจำลองที่เปิดอยู่ แล้วสร้างหน้าต่างใหม่"""
+        from drive_sim3d import Sim3D
+        sim_state = None
+        for w in self.winfo_children():
+            if isinstance(w, Sim3D):
+                sim_state = w.export_state()
+                w._close(relaunch=True)
+        self.restart = {"drive": self.drive.get(), "vars": {k: v.get() for k, (v, _) in self.vars.items()},
+                        "sim": sim_state}
+        i18n.set_lang("th" if i18n.get_lang() == "en" else "en")
+        self.destroy()
 
     # ------------------------------------------------------------ inputs
     def _build_inputs(self):
         left = ttk.Frame(self, padding=8)
         left.pack(side="left", fill="y")
 
-        df = ttk.LabelFrame(left, text="ระบบขับเคลื่อน", padding=6)
-        df.pack(fill="x", pady=4)
+        df = ttk.LabelFrame(left, text="ระบบขับเคลื่อน", padding=(6, 2))
+        df.pack(fill="x", pady=2)
+        ttk.Button(df, text=i18n.toggle_label(), command=self.toggle_lang).pack(side="right")
         for val, txt in (("wheel", "ล้อ (Wheel)"), ("track", "สายพาน (Track)")):
             ttk.Radiobutton(df, text=txt, value=val, variable=self.drive,
                             command=self.recalc).pack(side="left", padx=6)
 
         for group, items in FIELDS.items():
-            lf = ttk.LabelFrame(left, text=group, padding=6)
-            lf.pack(fill="x", pady=4)
+            lf = ttk.LabelFrame(left, text=group, padding=(6, 3))
+            lf.pack(fill="x", pady=2)
             for row, (key, label, default, lo, hi, step) in enumerate(items):
                 ttk.Label(lf, text=label).grid(row=row, column=0, sticky="w")
                 v = tk.StringVar(value=str(default))
                 v.trace_add("write", lambda *_: self.recalc())
                 sb = ttk.Spinbox(lf, textvariable=v, from_=lo, to=hi,
                                  increment=step, width=9, justify="right")
-                sb.grid(row=row, column=1, sticky="e", padx=(8, 0), pady=1)
+                sb.grid(row=row, column=1, sticky="e", padx=(8, 0), pady=0)
                 self.vars[key] = (v, default)
             lf.columnconfigure(0, weight=1)
 
         btns = ttk.Frame(left)
-        btns.pack(fill="x", pady=6)
+        btns.pack(fill="x", pady=4)
         ttk.Button(btns, text="รีเซ็ตเป็นโจทย์ในเอกสาร",
                    command=self.reset).pack(side="left")
         ttk.Button(btns, text="ใช้อัตราทดที่แนะนำ",
@@ -108,10 +132,10 @@ class App(tk.Tk):
         if getattr(self, "recommended", None):
             self.vars["gear"][0].set(str(self.recommended))
 
-    def open_sim(self):
+    def open_sim(self, state=None):
         from drive_sim3d import Sim3D
         if getattr(self, "params", None):
-            Sim3D(self, lambda: self.params)
+            Sim3D(self, lambda: self.params, state)
 
     def get(self, key):
         v, _ = self.vars[key]
@@ -308,5 +332,18 @@ class App(tk.Tk):
                        "■ พื้นเขียว = ช่วงที่ผ่านทั้งแรงบิดและความเร็ว", fill=GREY)
 
 
+def main():
+    import sys
+    if "--lang" in sys.argv[1:-1]:
+        i18n.set_lang(sys.argv[sys.argv.index("--lang") + 1], save=False)
+    state = None
+    while True:                          # สลับภาษาแล้วสร้างหน้าต่างใหม่โดยคงค่าเดิม
+        app = App(state)
+        app.mainloop()
+        if not app.restart:
+            break
+        state = app.restart
+
+
 if __name__ == "__main__":
-    App().mainloop()
+    main()

@@ -18,6 +18,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
+from i18n import tr, get_lang
+
 DEADMAN = 0.4          # วินาที
 PORTS = range(8765, 8776)
 TOKEN_FILE = os.path.join(os.path.expanduser("~"), ".drive_sim_phone.json")
@@ -145,6 +147,18 @@ def ip_kinds():
     return kinds
 
 
+class _Server(ThreadingHTTPServer):
+    """จองพอร์ตแบบเฉพาะตัว: บน Windows ถ้าใช้ SO_REUSEADDR โปรแกรมที่เปิดซ้ำจะ bind พอร์ตเดียวกันได้
+    โดยไม่ error แล้วมือถือจะไปต่อกับโปรแกรมเก่า จึงปิด reuse และใช้ SO_EXCLUSIVEADDRUSE แทน"""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class PhoneServer:
     def __init__(self):
         self.token = load_token()
@@ -163,7 +177,7 @@ class PhoneServer:
         last_err = None
         for port in PORTS:
             try:
-                self.httpd = ThreadingHTTPServer(("0.0.0.0", port), _make_handler(srv))
+                self.httpd = _Server(("0.0.0.0", port), _make_handler(srv))
                 self.port = port
                 break
             except OSError as e:
@@ -267,9 +281,10 @@ def _make_handler(srv):
                 return
             if path in ("/", "/index.html"):
                 if not self._ok_token():
-                    self._send(403, PIN_PAGE, "text/html; charset=utf-8")
+                    self._send(403, tr(PIN_PAGE), "text/html; charset=utf-8")
                 else:
-                    self._send(200, PAGE, "text/html; charset=utf-8")
+                    self._send(200, tr(PAGE).replace('lang="th"', f'lang="{get_lang()}"'),
+                               "text/html; charset=utf-8")
             else:
                 self._send(404, "not found", "text/plain")
 

@@ -29,7 +29,11 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
+import i18n
+from i18n import tr
 from drive_calc import Requirement, Motor, battery, forces
+
+i18n.install()
 
 G = 9.81
 FONT = ("Leelawadee UI", 10)
@@ -849,8 +853,9 @@ class Sim3D(tk.Toplevel):
                 73: "i", 74: "j", 75: "k", 76: "l",
                 32: "space", 38: "up", 40: "down", 37: "left", 39: "right"}
 
-    def __init__(self, master, get_params):
+    def __init__(self, master, get_params, state=None):
         super().__init__(master)
+        self.on_close = None             # เรียกหลังปิดหน้าต่าง (โหมดเปิดเดี่ยว: ปิดโปรแกรม)
         self.title("แบบจำลอง 3D — ทดสอบระบบขับเคลื่อน")
         # ปรับขนาดหน้าต่างให้พอดีจอ (เผื่อแถบชื่อหน้าต่างและ taskbar)
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -868,6 +873,8 @@ class Sim3D(tk.Toplevel):
         self.cam = {"yaw": math.radians(-140), "pitch": math.radians(30), "dist": 5.0}
         self.follow = tk.BooleanVar(value=True)
         self.view = tk.StringVar(value=VIEWS[0])
+        self.view_disp = tk.StringVar(value=tr(VIEWS[0]))      # ข้อความที่แสดงใน Combobox
+        self.view.trace_add("write", lambda *_: self.view_disp.set(tr(self.view.get())))
         self.fov = tk.DoubleVar(value=50.0)          # องศา (แนวตั้ง)
         self.fpv_look = [0.0, math.radians(-8)]      # แพน/ก้มเงย ของกล้องบนหุ่นยนต์
         self.step_h = tk.DoubleVar(value=0.15)
@@ -877,8 +884,11 @@ class Sim3D(tk.Toplevel):
         self.params = (req, mot, gear, eta)
         self.dtype = "hybrid" if req.drive == "track" else "skid4"
         self.scen_key = "free"
-        self.dtype_var = tk.StringVar(value=DRIVES[self.dtype]["name"])
-        self.scen_var = tk.StringVar(value=dict(SCENARIOS)[self.scen_key])
+        st = state or {}
+        self.dtype = st.get("dtype", self.dtype)
+        self.scen_key = st.get("scen_key", self.scen_key)
+        self.dtype_var = tk.StringVar(value=tr(DRIVES[self.dtype]["name"]))
+        self.scen_var = tk.StringVar(value=tr(dict(SCENARIOS)[self.scen_key]))
         self.robot = Robot(req, mot, gear, eta, self.dtype)
         self.vcmd = tk.DoubleVar(value=round(min(req.velocity, self.robot.v_max_nom), 2))
         self.scen = build_scenario(self.scen_key, req.slope_deg, self.step_h.get())
@@ -893,6 +903,27 @@ class Sim3D(tk.Toplevel):
         self.focus_force()
         self.canvas.focus_set()
         self.after(30, self.loop)
+        if st:
+            self.view.set(st.get("view", VIEWS[0]))
+            self.fov.set(st.get("fov", 50.0))
+            self.vcmd.set(st.get("vcmd", self.vcmd.get()))
+            if st.get("phone"):
+                self.toggle_phone()
+
+    def export_state(self):
+        return {"dtype": self.dtype, "scen_key": self.scen_key, "view": self.view.get(),
+                "fov": self.fov.get(), "vcmd": self.vcmd.get(), "phone": bool(self.phone)}
+
+    def toggle_lang(self):
+        """สลับ ไทย/English แล้วสร้างหน้าต่างใหม่ (คงระบบขับ สถานการณ์ มุมมอง จอยมือถือไว้)"""
+        if hasattr(self.master, "toggle_lang"):          # เปิดจาก GUI คำนวณ: ให้หน้าหลักสร้างใหม่ทั้งคู่
+            self.master.toggle_lang()
+            return
+        state, on_close, master, gp = self.export_state(), self.on_close, self.master, self.get_params
+        i18n.set_lang("th" if i18n.get_lang() == "en" else "en")
+        self._close(relaunch=True)
+        new = Sim3D(master, gp, state)
+        new.on_close = on_close
 
     # ------------------------------------------------------------ UI
     def _build_ui(self):
@@ -902,6 +933,9 @@ class Sim3D(tk.Toplevel):
         self.canvas = tk.Canvas(self, bg="#e8efe6", highlightthickness=0)
         self.canvas.pack(side="left", fill="both", expand=True)
 
+        lrow = ttk.Frame(side)
+        lrow.pack(fill="x", pady=(0, 4))
+        ttk.Button(lrow, text=i18n.toggle_label(), command=self.toggle_lang).pack(side="right")
         sel = ttk.LabelFrame(side, text="เลือกระบบขับเคลื่อน และสถานการณ์", padding=6)
         sel.pack(fill="x")
         ttk.Label(sel, text="ระบบขับเคลื่อน").pack(anchor="w")
@@ -976,9 +1010,10 @@ class Sim3D(tk.Toplevel):
         vrow = ttk.Frame(ctl)
         vrow.pack(fill="x", pady=(4, 0))
         ttk.Label(vrow, text="มุมมอง (V)").pack(side="left")
-        self.view_cb = ttk.Combobox(vrow, textvariable=self.view, values=VIEWS, state="readonly", width=26)
+        self.view_cb = ttk.Combobox(vrow, textvariable=self.view_disp, values=VIEWS, state="readonly", width=26)
         self.view_cb.pack(side="right", fill="x", expand=True, padx=(6, 0))
-        self.view_cb.bind("<<ComboboxSelected>>", lambda e: (self.view_cb.selection_clear(), self._focus_canvas()))
+        self.view_cb.bind("<<ComboboxSelected>>", lambda e: (self.view.set(VIEWS[self.view_cb.current()]),
+                                                             self.view_cb.selection_clear(), self._focus_canvas()))
         self._scale(ctl, "มุมกล้อง FOV (องศา) · ล้อเมาส์ในโหมด FPV", self.fov, 30, 120)
         row = ttk.Frame(ctl)
         row.pack(fill="x", pady=(2, 0))
@@ -1030,7 +1065,7 @@ class Sim3D(tk.Toplevel):
     def _param_text(self):
         rb, q = self.robot, self.robot.req
         return (f"พารามิเตอร์: M={rb.M:.0f} kg  r={rb.r} m  i={rb.gear:g}:1  η={rb.eta}  "
-                f"มอเตอร์ {q.n_motors} ตัว {rb.mot.nominal_torque} N·m @ {rb.mot.nominal_speed:.0f} rpm  "
+                f"มอเตอร์ {q.n_motors}× {rb.mot.nominal_torque} N·m @ {rb.mot.nominal_speed:.0f} rpm  "
                 f"P_max {rb.mot.max_power:.0f} W  v_nom {rb.v_max_nom:.2f} m/s")
 
     def _log(self, s, tag=None):
@@ -1048,21 +1083,21 @@ class Sim3D(tk.Toplevel):
         """เลือกในเมนูแล้ว ยังไม่เปลี่ยนจนกว่าจะกด ✔ ตกลง"""
         for cb in self.combos:
             cb.selection_clear()
-        changed = (self.dtype_var.get() != DRIVES[self.dtype]["name"]
-                   or self.scen_var.get() != dict(SCENARIOS)[self.scen_key])
+        changed = (self.dtype_var.get() != tr(DRIVES[self.dtype]["name"])
+                   or self.scen_var.get() != tr(dict(SCENARIOS)[self.scen_key]))
         self.pending_lbl.config(text="● เลือกแล้ว — กด ✔ ตกลง เพื่อเปลี่ยน" if changed else "")
         self._focus_canvas()
 
     def _cancel_pending(self):
-        self.dtype_var.set(DRIVES[self.dtype]["name"])
-        self.scen_var.set(dict(SCENARIOS)[self.scen_key])
+        self.dtype_var.set(tr(DRIVES[self.dtype]["name"]))
+        self.scen_var.set(tr(dict(SCENARIOS)[self.scen_key]))
         self.pending_lbl.config(text="")
         self._focus_canvas()
 
     def _on_select(self):
-        names = {d["name"]: k for k, d in DRIVES.items()}
+        names = {tr(d["name"]): k for k, d in DRIVES.items()}
         self.dtype = names.get(self.dtype_var.get(), self.dtype)
-        self.scen_key = {n: k for k, n in SCENARIOS}.get(self.scen_var.get(), self.scen_key)
+        self.scen_key = {tr(n): k for k, n in SCENARIOS}.get(self.scen_var.get(), self.scen_key)
         self.pending_lbl.config(text="")
         self.rebuild()
         self._focus_canvas()
@@ -1360,19 +1395,21 @@ class Sim3D(tk.Toplevel):
         rb = self.robot
         soc = max(0.0, 1 - rb.used_wh / (rb.batt_wh * rb.req.dod)) * 100
         ph.set_telemetry({
-            "name": DRIVES[self.dtype]["short"], "kind": rb.kind,
+            "name": tr(DRIVES[self.dtype]["short"]), "kind": rb.kind,
             "v": f"{math.hypot((rb.vL + rb.vR) / 2, rb.vy):.2f} m/s", "bat": f"{soc:.0f}%",
-            "pitch": f"{math.degrees(rb.pitch):.0f}°", "surf": rb.surface,
-            "status": rb.status, "ok": rb.status in ("ปกติ", "พร้อม"), "auto": bool(self.runner),
-            "view": self.view.get().split(" (")[0]})
+            "pitch": f"{math.degrees(rb.pitch):.0f}°", "surf": tr(rb.surface),
+            "status": tr(rb.status), "ok": rb.status in ("ปกติ", "พร้อม"), "auto": bool(self.runner),
+            "view": tr(self.view.get()).split(" (")[0]})
 
-    def _close(self):
+    def _close(self, relaunch=False):
         if self.phone:
             self.phone.stop()
             self.phone = None
         self.running = False
         self.stop_auto(quiet=True)
         self.destroy()
+        if not relaunch and self.on_close:
+            self.on_close()
 
     # ------------------------------------------------------------ loop
     def loop(self):
@@ -1631,8 +1668,10 @@ def default_params():
 if __name__ == "__main__":
     root = tk.Tk()
     root.withdraw()
+    if "--lang" in sys.argv[1:-1]:
+        i18n.set_lang(sys.argv[sys.argv.index("--lang") + 1], save=False)
     sim = Sim3D(root, default_params)
-    sim.protocol("WM_DELETE_WINDOW", lambda: (sim._close(), root.destroy()))
+    sim.on_close = root.destroy
     if "--phone" in sys.argv:                 # python drive_sim3d.py --phone = เปิดจอยมือถือทันที
         sim.toggle_phone()
         if sim.phone and sys.stdout:

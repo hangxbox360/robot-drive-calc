@@ -3,8 +3,15 @@ test_drive.py — ทดสอบอัตโนมัติ (autotest) ขอ�
 รัน:  python test_drive.py
 """
 import math
+import os
+import re
 import sys
 import traceback
+
+os.environ["DRIVE_LANG"] = "th"          # ทดสอบด้วยภาษาไทยเสมอ ไม่ขึ้นกับภาษาที่ผู้ใช้เลือกไว้
+import i18n                              # noqa: E402
+_set_lang = i18n.set_lang
+i18n.set_lang = lambda lang, save=True: _set_lang(lang, save=False)   # ห้ามเขียนไฟล์ตั้งค่าของผู้ใช้
 
 from drive_calc import (Requirement, Motor, forces, wheel_requirements,
                         gear_range, check_gear)
@@ -341,6 +348,145 @@ def _():
     finally:
         root.destroy()
     assert not errs, errs[0]
+
+
+@test("English: ทุกหน้าจอ (GUI, 3D, ผลทดสอบ, ตารางเปรียบเทียบ, จอยมือถือ, error) ไม่เหลืออักษรไทย")
+def _():
+    import tkinter as tk
+    import urllib.request
+    import urllib.error
+    from tkinter import ttk
+    import drive_gui
+    from drive_calc import validate
+    TH = re.compile("[฀-๿]")
+    left = {}
+
+    def note(where, t):
+        if isinstance(t, (list, tuple)):
+            for x in t:
+                note(where, x)
+            return
+        t = str(t)
+        if TH.search(t) and "ภาษาไทย" not in t:          # ปุ่มสลับกลับเป็นภาษาไทย
+            left.setdefault(t.strip()[:80], where)
+
+    def walk(w):
+        for opt in ("text", "values"):
+            try:
+                note(w.winfo_class(), w.cget(opt))
+            except tk.TclError:
+                pass
+        if isinstance(w, (tk.Tk, tk.Toplevel)):
+            note("title", w.title())
+        if isinstance(w, tk.Canvas):
+            for i in w.find_all():
+                if w.type(i) == "text":
+                    note("canvas", w.itemcget(i, "text"))
+        if isinstance(w, tk.Text):
+            note("Text", w.get("1.0", "end"))
+        if isinstance(w, ttk.Treeview):
+            for c in w["columns"]:
+                note("heading", w.heading(c, "text"))
+            for it in w.get_children():
+                note("row", w.item(it, "values"))
+        if isinstance(w, ttk.Notebook):
+            for t in w.tabs():
+                note("tab", w.tab(t, "text"))
+        for c in w.winfo_children():
+            walk(c)
+
+    i18n.set_lang("en")
+    app = drive_gui.App()
+    try:
+        app.update()
+        app.recalc()
+        walk(app)
+        app.vars["velocity"][0].set("0")
+        app.update()
+        walk(app)
+        app.vars["velocity"][0].set("1.0")
+        s = sim.Sim3D(app, lambda: app.params)
+        s.toggle_phone()
+        app.update()
+        for dk in sim.DRIVES:
+            for key, name in sim.SCENARIOS:
+                s.dtype_var.set(i18n.tr(sim.DRIVES[dk]["name"]))
+                s.scen_var.set(i18n.tr(name))
+                s._pending_changed()
+                walk(s)
+                s._on_select()
+                assert s.dtype == dk and s.scen_key == key, f"EN: เลือก {dk}/{key} ไม่ได้"
+                for _ in range(40):
+                    s.robot.step(s.scen.world, (1, 0.4, 0), 1.0, 1 / 30)
+                for v in sim.VIEWS:
+                    s.view.set(v)
+                    s.draw()
+                    walk(s)
+                s.update_telemetry()
+                s._phone_frame()
+                note("phone", list(s.phone.telemetry.values()))
+            for res in sim.simulate(*app.params, dk, s.scen, 1.0, dt=1 / 20):
+                s._report(res)
+        walk(s)
+        s.start_compare()
+        import time
+        t0 = time.time()
+        while s.compare_job and time.time() - t0 < 90:
+            app.update()
+        for w in app.winfo_children():
+            walk(w)
+        base = s.phone.urls()[0].split("/?")[0]
+        note("phone page", urllib.request.urlopen(f"{base}/?k={s.phone.token}", timeout=3).read().decode())
+        try:
+            urllib.request.urlopen(f"{base}/", timeout=3)
+        except urllib.error.HTTPError as e:
+            note("pin page", e.read().decode())
+        for kw in (dict(robot_mass=-1), dict(wheel_radius=0), dict(slope_deg=70), dict(velocity=0),
+                   dict(n_motors=0), dict(drive="track", track_length=0)):
+            try:
+                validate(Requirement(**kw), Motor(), 30, 0.9)
+            except ValueError as e:
+                note("validate", i18n.tr(str(e)))
+        s._close()
+    finally:
+        app.destroy()
+        i18n.set_lang("th")
+    assert not left, f"ยังไม่ได้แปล {len(left)} จุด เช่น " + "; ".join(f"[{w}] {t}" for t, w in list(left.items())[:3])
+
+
+@test("สลับภาษา: คงค่าที่กรอก + แบบจำลองเปิดใหม่ด้วยระบบขับ/สถานการณ์/มุมมองเดิม")
+def _():
+    import time
+    import drive_gui
+    app = drive_gui.App()
+    app.update()
+    app.vars["mass"][0].set("50")
+    app.recalc()
+    s = sim.Sim3D(app, lambda: app.params)
+    s.dtype_var.set(sim.DRIVES["mecanum"]["name"])
+    s.scen_var.set(dict(sim.SCENARIOS)["eod"])
+    s._on_select()
+    s.view.set(sim.VIEWS[1])
+    s.fov.set(90)
+    app.update()
+    s.toggle_lang()                                   # ปุ่มในแบบจำลอง -> ให้หน้าหลักสร้างใหม่
+    assert i18n.get_lang() == "en" and app.restart, "กดสลับภาษาแล้วไม่สร้างหน้าต่างใหม่"
+    app2 = drive_gui.App(app.restart)
+    try:
+        t0 = time.time()
+        while time.time() - t0 < 1.5:
+            app2.update()
+            time.sleep(0.01)
+        assert app2.vars["mass"][0].get() == "50", "ค่าที่กรอกหายหลังสลับภาษา"
+        sims = [w for w in app2.winfo_children() if isinstance(w, sim.Sim3D)]
+        assert len(sims) == 1, "แบบจำลองไม่เปิดกลับมา"
+        s2 = sims[0]
+        assert (s2.dtype, s2.scen_key, s2.view.get(), s2.fov.get()) == ("mecanum", "eod", sim.VIEWS[1], 90),             "ระบบขับ/สถานการณ์/มุมมองไม่ตรงกับก่อนสลับ"
+        assert "English" not in app2.title() and "Robot" in app2.title(), app2.title()
+        s2._close()
+    finally:
+        app2.destroy()
+        i18n.set_lang("th")
 
 
 @test("หน้าต่าง GUI + 3D เปิดได้ไม่มี error")

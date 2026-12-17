@@ -7,8 +7,8 @@ and a **3D simulator** for testing 6 drive types across 11 scenarios. You can dr
 or use a phone as a joystick.
 
 Made as companion material for a tactical-robot operation and maintenance training course
-(Unit 2: drive and power systems). The program's user interface and the PDF guide are in **Thai**.
-This README and the code structure are documented in English.
+(Unit 2: drive and power systems). The program runs in **English or Thai**: press **🌐 English / ภาษาไทย**
+in the calculator or simulator. The PDF guide is in Thai.
 
 **Requirements:** Python 3.8+ with Tkinter. No third-party packages.
 
@@ -36,10 +36,12 @@ This README and the code structure are documented in English.
 | `drive_gui.py` | Input-form calculator with gear-ratio charts |
 | `drive_sim3d.py` | 3D simulator: 6 drive types, 11 scenarios, WASD driving, automated test runs |
 | `phone_joy.py` | Phone-joystick web server (Wi-Fi / USB tethering) |
-| `test_drive.py` | Automated test suite (41 tests) |
+| `i18n.py`, `i18n_en.py` | Thai / English language switch and the English translations |
+| `test_drive.py` | Automated test suite (43 tests) |
 | `run_gui.bat` | Double-click launcher for the GUI (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
 | `README.th.md` | Thai version of this README |
+| `LICENSE` | MIT License |
 
 ## 2. Running
 
@@ -50,6 +52,12 @@ python drive_sim3d.py --phone   # simulator with the phone joystick already on
 python drive_calc.py     # command-line report
 python test_drive.py     # run all tests
 ```
+
+**Language:** press **🌐 English** (or **🌐 ภาษาไทย**) in either window. The program reopens in the
+other language and keeps your inputs, the drive type, the scenario, the view and the phone joystick.
+The choice is saved in `~/.drive_sim_lang.json`. For one run, use `--lang en` / `--lang th`,
+for example `python drive_calc.py --lang en`, or set `DRIVE_LANG=en`.
+The phone page follows the PC's language.
 
 ## 3. Design calculations
 
@@ -278,7 +286,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-41 tests:
+43 tests:
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height
@@ -294,6 +302,10 @@ python test_drive.py
   - 3 views × FOV 30/70/120° × every drive type and scenario render
   - FPV mouse controls
   - IJKL camera limited to ±30°
+- **English (1):** every screen in English mode has no Thai left:
+  - calculator, simulator for every drive × scenario × view, and auto-test logs
+  - comparison table, phone page and validation errors
+- **Language switch (1):** keeps inputs; the simulator reopens with the same drive, scenario and view
 - **GUI (1):** opens the windows, cycles every drive type and scenario, runs auto test and compare without errors
 
 ## 9. Code structure
@@ -309,6 +321,7 @@ python test_drive.py
 | `AutoRunner`, `simulate(...)` | drive_sim3d.py | Route following + scoring; also works headless |
 | `Sim3D` | drive_sim3d.py | 3D window (Tkinter Canvas) |
 | `PhoneServer` | phone_joy.py | Phone joystick HTTP server and page |
+| `tr`, `install` | i18n.py | Translation at display time: Tkinter is hooked so all text is translated as it is shown, while internal values stay Thai. **Add English text in `i18n_en.py`.** |
 
 Headless example:
 
@@ -333,3 +346,7 @@ for dtype in sim.DRIVES:
   - 40% duty cycle, 40 W hotel load
   - motor peak torque 3 × nominal
 - Confirm results with CAD/CAE (FEA) and field tests, for example to TOP 2-2-540 or ASTM F45 standards.
+
+## License
+
+[MIT](LICENSE). Free to use, modify and share; keep the copyright notice.

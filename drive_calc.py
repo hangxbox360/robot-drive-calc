@@ -18,9 +18,13 @@ drive_calc.py — โปรแกรมคำนวณระบบขับเ�
   python drive_calc.py --help               # ดูพารามิเตอร์ทั้งหมด
 """
 import argparse
+import builtins
 import math
 import sys
 from dataclasses import dataclass
+
+import i18n
+from i18n import tr
 
 G = 9.81  # m/s^2
 
@@ -162,8 +166,12 @@ def battery(r: Requirement, f_flat_total: float) -> dict:
 
 
 # ---------------------------------------------------------------- แสดงผล
+def print(*args, **kw):                                   # noqa: A001 — แปลทุกบรรทัดที่พิมพ์
+    builtins.print(*(tr(x) if isinstance(x, str) else x for x in args), **kw)
+
+
 def line(label, value, unit="", width=42):
-    print(f"  {label:<{width}} {value:>10} {unit}")
+    print(f"  {tr(label):<{width}} {value:>10} {unit}")
 
 
 def report(r: Requirement, mot: Motor, fl: Flipper, gear: float, gear_eff: float):
@@ -211,7 +219,7 @@ def report(r: Requirement, mot: Motor, fl: Flipper, gear: float, gear_eff: float
 
     print(f"\n[4] ตรวจสอบอัตราทดที่เลือก {gear}:1")
     c = check_gear(r, req, mot, gear, gear_eff)
-    ok = lambda b: "ผ่าน" if b else "ไม่ผ่าน"
+    ok = lambda b: tr("ผ่าน" if b else "ไม่ผ่าน")
     line("แรงบิดที่ล้อต่อมอเตอร์", f"{c['torque']:.2f}",
          f"N·m  [{ok(c['torque_ok'])}, {c['torque_margin']:+.1f}%]")
     line("ความเร็วที่รอบ nominal", f"{c['speed']:.2f}",
@@ -249,24 +257,27 @@ def main():
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
+    if "--lang" in sys.argv[1:-1]:               # ตั้งภาษาก่อนสร้างข้อความ help
+        i18n.set_lang(sys.argv[sys.argv.index("--lang") + 1], save=False)
     d = Requirement()
-    p = argparse.ArgumentParser(description="คำนวณระบบขับเคลื่อนหุ่นยนต์")
-    p.add_argument("--mass", type=float, default=d.robot_mass, help="มวลหุ่น kg")
+    p = argparse.ArgumentParser(description=tr("คำนวณระบบขับเคลื่อนหุ่นยนต์"))
+    p.add_argument("--lang", choices=["th", "en"], help="th / en")
+    p.add_argument("--mass", type=float, default=d.robot_mass, help=tr("มวลหุ่น kg"))
     p.add_argument("--payload", type=float, default=d.payload, help="payload kg")
-    p.add_argument("--radius", type=float, default=d.wheel_radius, help="รัศมีล้อ m")
-    p.add_argument("--slope", type=float, default=d.slope_deg, help="ทางชัน องศา")
-    p.add_argument("--crr", type=float, default=d.c_rr, help="สปส.แรงต้านการหมุน")
+    p.add_argument("--radius", type=float, default=d.wheel_radius, help=tr("รัศมีล้อ m"))
+    p.add_argument("--slope", type=float, default=d.slope_deg, help=tr("ทางชัน องศา"))
+    p.add_argument("--crr", type=float, default=d.c_rr, help=tr("สปส.แรงต้านการหมุน"))
     p.add_argument("--velocity", type=float, default=d.velocity, help="m/s")
     p.add_argument("--accel-time", type=float, default=d.accel_time, help="s")
     p.add_argument("--sf", type=float, default=d.safety_factor, help="Safety Factor")
-    p.add_argument("--motors", type=int, default=d.n_motors, help="จำนวนมอเตอร์ขับ")
+    p.add_argument("--motors", type=int, default=d.n_motors, help=tr("จำนวนมอเตอร์ขับ"))
     p.add_argument("--drive", choices=["wheel", "track"], default=d.drive)
     p.add_argument("--track-length", type=float, default=d.track_length)
     p.add_argument("--track-width", type=float, default=d.track_width)
     p.add_argument("--mu-turn", type=float, default=d.mu_turn)
-    p.add_argument("--hours", type=float, default=d.operating_time, help="ชั่วโมงใช้งาน")
-    p.add_argument("--gear", type=float, default=30.0, help="อัตราทดที่ต้องการตรวจสอบ")
-    p.add_argument("--gear-eff", type=float, default=0.9, help="ประสิทธิภาพเกียร์")
+    p.add_argument("--hours", type=float, default=d.operating_time, help=tr("ชั่วโมงใช้งาน"))
+    p.add_argument("--gear", type=float, default=30.0, help=tr("อัตราทดที่ต้องการตรวจสอบ"))
+    p.add_argument("--gear-eff", type=float, default=0.9, help=tr("ประสิทธิภาพเกียร์"))
     p.add_argument("--motor-rpm", type=float, default=5000.0)
     p.add_argument("--motor-torque", type=float, default=0.879)
     p.add_argument("--motor-maxpower", type=float, default=460.0)
@@ -286,7 +297,7 @@ def main():
     try:
         validate(r, mot, a.gear, a.gear_eff)
     except ValueError as e:
-        p.error(str(e))
+        p.error(tr(str(e)))
     report(r, mot, fl, a.gear, a.gear_eff)
 
 
