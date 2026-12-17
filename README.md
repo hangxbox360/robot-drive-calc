@@ -1,6 +1,6 @@
 # Ground Robot Drive-System Design & Simulation
 
-> 🇹🇭 [ภาษาไทย](README.th.md)
+> 🇹🇭 [ภาษาไทย](README.th.md) · Developed by **Tanapat Wareechol** · [MIT License](LICENSE)
 
 A set of Python tools for **sizing** the motors, gearbox and battery of an unmanned ground vehicle (UGV),
 and a **3D simulator** for testing 6 drive types across 11 scenarios. You can drive it with the keyboard
@@ -25,6 +25,7 @@ in the calculator or simulator. The PDF guide is in Thai.
 8. [Automated tests](#8-automated-tests-test_drivepy)
 9. [Code structure](#9-code-structure)
 10. [Limitations and assumptions](#10-limitations-and-assumptions)
+11. [Author and license](#author-and-license)
 
 ---
 
@@ -136,6 +137,7 @@ Invalid input, such as zero or negative values, is rejected with an error messag
 - **4 summary cards:** torque, speed, power and gear-ratio range (green = pass, red = fail).
 - **Charts:** torque vs. ratio and speed vs. ratio. **The green band is the range that satisfies both.**
 - **Buttons:** reset to the course exercise · apply the recommended ratio · **▶ open the 3D simulator** with the current values.
+- **🌐 English / ภาษาไทย** (top left): switch language without losing your inputs.
 
 ## 6. 3D simulator (`drive_sim3d.py`)
 
@@ -239,6 +241,7 @@ The **FOV slider (30–120°)** works in every view: low values zoom in like a t
 ### 6.6 Phone as a joystick (`phone_joy.py`)
 
 1. In the simulator's **Controls** tab, press **Open phone joystick**, or start with `--phone`.
+   The server uses port 8765. If that port is busy, for example because another copy is already open, it takes the next free one (up to 8775).
 2. Put the phone and PC on the same network:
    - **Phone hotspot:** the PC joins the phone's Wi-Fi.
    - **USB tethering:** plug in the phone and enable USB tethering on it.
@@ -320,8 +323,16 @@ python test_drive.py
   - calculator, simulator for every drive × scenario × view, and auto-test logs
   - comparison table, phone page and validation errors
 - **Language switch (1):** keeps inputs; the simulator reopens with the same drive, scenario and view
-- **Phone control modes (1):** game and tank modes drive straight, turn and spin correctly for every drive type
+- **Phone control modes (1):**
+  - game and tank modes drive straight, turn and spin correctly for every drive type
+  - the camera stick pans and tilts, stops at ±30° and switches to FPV
+- **Heading panel (1):** shown only in FPV for every drive type; reports the camera and front-wheel angles
+- **Watermark (1):**
+  - the author name is on every screen, the phone page, the CLI report and LICENSE
+  - changing the name stops every program
 - **GUI (1):** opens the windows, cycles every drive type and scenario, runs auto test and compare without errors
+
+Current result: **46/46 passed**. Run it after every code change.
 
 ## 9. Code structure
 
@@ -332,10 +343,11 @@ python test_drive.py
 | `DRIVES`, `SURFACES` | drive_sim3d.py | Drive-type and surface parameter tables. **Add new types here.** |
 | `World` | drive_sim3d.py | Scene builder: `ramp`, `block`, `stair`, `ditch`, `wall`, `surface`, `label` |
 | `build_scenario(key, slope, step_h)` | drive_sim3d.py | Scenario definitions. **Add new scenarios here** and list them in `SCENARIOS`. |
-| `Robot.step(world, (fwd, turn, strafe), v_cmd, dt)` | drive_sim3d.py | One physics step |
+| `Robot.step(world, (fwd, turn, strafe[, (left, right)]), v_cmd, dt)` | drive_sim3d.py | One physics step. The optional 4th item drives each side directly (tank mode). |
 | `AutoRunner`, `simulate(...)` | drive_sim3d.py | Route following + scoring; also works headless |
-| `Sim3D` | drive_sim3d.py | 3D window (Tkinter Canvas) |
-| `PhoneServer` | phone_joy.py | Phone joystick HTTP server and page |
+| `Sim3D` | drive_sim3d.py | 3D window (Tkinter Canvas). `_draw_orient` draws the FPV heading panel. |
+| `PhoneServer` | phone_joy.py | Phone joystick HTTP server and page. `command()` returns the latest command dict (`mode`, `jx`, `jy`, `L`, `R`, `rot`, `flip`, `cx`, `cy`), or `None` after the dead-man timeout. |
+| `require`, `stamp`, `faint`, `HTML` | watermark.py | Author watermark: start-up check, canvas label, faint diagonal, phone-page overlay |
 | `tr`, `install` | i18n.py | Translation at display time: Tkinter is hooked so all text is translated as it is shown, while internal values stay Thai. **Add English text in `i18n_en.py`.** |
 
 Headless example:
