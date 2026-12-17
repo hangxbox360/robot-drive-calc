@@ -37,7 +37,7 @@ in the calculator or simulator. The PDF guide is in Thai.
 | `drive_sim3d.py` | 3D simulator: 6 drive types, 11 scenarios, WASD driving, automated test runs |
 | `phone_joy.py` | Phone-joystick web server (Wi-Fi / USB tethering) |
 | `i18n.py`, `i18n_en.py` | Thai / English language switch and the English translations |
-| `test_drive.py` | Automated test suite (44 tests) |
+| `test_drive.py` | Automated test suite (45 tests) |
 | `run_gui.bat` | Double-click launcher for the GUI (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
 | `README.th.md` | Thai version of this README |
@@ -206,6 +206,11 @@ Keys are mapped by physical key position, so they work on both Thai and English 
 
 The **FOV slider (30–120°)** works in every view: low values zoom in like a telephoto lens, high values give a wide angle.
 
+**Heading panel (FPV only, top left):** a top-down sketch of the robot, front always up. It shows:
+- where the wheels or tracks are; on Ackermann the front wheels turn with the steering, and the flippers are shown
+- the camera direction as a yellow cone, as wide as the FOV
+- the camera pan and tilt in degrees, plus the front-wheel angle (Ackermann), the flipper angle (hybrid) or the robot heading
+
 ### 6.5 Testing in the simulator
 
 1. Pick a **drive type** and **scenario** from the right-hand menus and press **✔ OK** to apply (or **Cancel**).
@@ -294,7 +299,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-44 tests:
+45 tests:
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height

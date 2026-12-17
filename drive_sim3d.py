@@ -1624,6 +1624,7 @@ class Sim3D(tk.Toplevel):
                 x0, y0, x1, y1 = cv.bbox(tid)
                 rid = cv.create_rectangle(x0 - 6, y0 - 2, x1 + 6, y1 + 2, fill="#24292f", outline="")
                 cv.tag_raise(tid, rid)
+            self._draw_orient(cv, rb, 10, 54)
         title = f"{DRIVES[self.dtype]['name']}  ·  {self.scen.name}"
         if self.runner:
             title += f"  ·  ทดสอบอัตโนมัติ: {self.runner.run['label']}  {self.runner.t:.1f} s"
@@ -1638,6 +1639,95 @@ class Sim3D(tk.Toplevel):
         cv.create_rectangle(8, H - 34, 16 + 7.2 * len(hud), H - 8, fill="white", outline="#d0d7de")
         cv.create_text(14, H - 21, anchor="w", text=hud, font=FONT_B,
                        fill=GREEN if rb.status in ("ปกติ", "พร้อม") else RED)
+
+    def _draw_orient(self, cv, rb, x0, y0, size=176):
+        """แผนผังมองจากด้านบน (เฉพาะโหมด FPV): ตัวรถชี้ขึ้นเสมอ แสดงตำแหน่งล้อ/สายพาน
+        มุมเลี้ยวล้อหน้า Flipper และกรวยสีเหลือง = ทิศที่กล้องหัน (แพน) กว้างตาม FOV"""
+        r, L, B, kd = rb.r, rb.L, rb.B, rb.kind
+        ext = L / 2 + (FLIPPER_LEN if rb.has_flipper else 0.0) + 0.05
+        s = (size * 0.27) / max(ext, rb.width / 2 + 0.05)  # ตัวรถกินพื้นที่ ~60% ที่เหลือเป็นกรวยกล้อง
+        cx, cy = x0 + size / 2, y0 + 26 + size * 0.62    # กรวยกล้องชี้ไปด้านหน้า จึงวางตัวรถต่ำลง
+
+        def P(x, y):                                   # พิกัดตัวรถ (x หน้า, y ซ้าย) -> จอ
+            return cx - y * s, cy - x * s
+
+        def rect(xa, xb, ya, yb, fill, outline="#d0d7de", ang=0.0, xc=None, yc=None):
+            xc = (xa + xb) / 2 if xc is None else xc
+            yc = (ya + yb) / 2 if yc is None else yc
+            c, sn = math.cos(ang), math.sin(ang)
+            pts = []
+            for x, y in ((xa, ya), (xb, ya), (xb, yb), (xa, yb)):
+                dx, dy = x - xc, y - yc
+                pts += P(xc + dx * c - dy * sn, yc + dx * sn + dy * c)
+            cv.create_polygon(*pts, fill=fill, outline=outline)
+
+        cv.create_rectangle(x0, y0, x0 + size, y0 + size + 70, fill="#24292f", outline="#57606a")
+        cv.create_text(x0 + 8, y0 + 4, anchor="nw", fill="#ffffff", font=FONT_B, text="ทิศรถ / กล้อง")
+        # กรวยกล้อง (วาดก่อนตัวรถ ให้อยู่ด้านล่าง)
+        pan = self.fpv_look[0]
+        W, H = max(cv.winfo_width(), 2), max(cv.winfo_height(), 2)
+        half = math.atan(math.tan(math.radians(self.fov.get()) / 2) * W / H)
+        mx, my, _ = rb.cam_mount
+        R = size * 0.52 / s
+        cone = [*P(mx, my)]
+        for k in range(9):
+            a = pan - half + 2 * half * k / 8
+            cone += P(mx + R * math.cos(a), my + R * math.sin(a))
+        cv.create_polygon(*cone, fill="#5c4d16", outline="#f0b429")
+        cv.create_line(*P(mx, my), *P(mx + R * math.cos(pan), my + R * math.sin(pan)), fill="#f0b429",
+                       width=2, arrow="last")
+        # ตัวรถ ล้อ สายพาน
+        if rb.tracked:
+            tw = 0.08
+            rect(-L / 2 + 0.03, L / 2 - 0.03, -B / 2 + tw / 2, B / 2 - tw / 2, "#2f6f3e")
+            for sd in (-1, 1):
+                rect(-L / 2, L / 2, sd * B / 2 - tw / 2, sd * B / 2 + tw / 2, "#30363d", "#8c959f")
+            if rb.has_flipper:
+                lf = FLIPPER_LEN * math.cos(math.radians(rb.flipper))
+                for sd in (-1, 1):
+                    yc = sd * (B / 2 + 0.065)
+                    for xp, d in ((L / 2, 1), (-L / 2, -1)):
+                        rect(min(xp, xp + d * lf), max(xp, xp + d * lf), yc - 0.025, yc + 0.025, "#8c959f", "#d0d7de")
+        else:
+            body = {"diff": "#1f6feb", "skid4": "#2f6f3e", "ackermann": "#8250df", "mecanum": "#bf8700"}[kd]
+            rect(-L / 2, L / 2, -B / 2 + 0.05, B / 2 - 0.05, body)
+            ww = 0.06
+            if kd == "diff":
+                for sd in (-1, 1):
+                    rect(-r, r, sd * B / 2 - ww / 2, sd * B / 2 + ww / 2, "#111111", "#8c959f")
+                rc = 0.35 * r
+                rect(-L / 2 + 0.02, -L / 2 + 2 * rc + 0.02, -0.02, 0.02, "#57606a")
+            else:
+                wx = L / 2 - r * 0.6
+                for xc in (-wx, wx):
+                    for sd in (-1, 1):
+                        st = rb.steer if (kd == "ackermann" and xc > 0) else 0.0
+                        rect(xc - r, xc + r, sd * B / 2 - ww / 2, sd * B / 2 + ww / 2,
+                             "#c9a227" if kd == "mecanum" else "#111111",
+                             "#ffd8a8" if st else "#8c959f", ang=st, xc=xc, yc=sd * B / 2)
+                        if kd == "mecanum":            # ลูกกลิ้ง 45° (เรียงเป็นรูป X)
+                            g = sd * (1 if xc > 0 else -1)
+                            cv.create_line(*P(xc - r * 0.6, sd * B / 2 - g * ww * 0.5),
+                                           *P(xc + r * 0.6, sd * B / 2 + g * ww * 0.5), fill="#24292f", width=2)
+        cv.create_polygon(*P(L / 2 + 0.02, 0), *P(L / 2 - 0.07, 0.06), *P(L / 2 - 0.07, -0.06),
+                          fill="#cf222e", outline="#ffffff")             # ลูกศรด้านหน้ารถ
+        cv.create_text(*P(L / 2 - 0.10, 0), anchor="n", fill="#ffffff", font=FONT, text="หน้า")
+        # ตัวเลข
+        pd = math.degrees(pan)
+        side = "ตรง" if abs(pd) < 0.5 else (f"ซ้าย {abs(pd):.0f}°" if pd > 0 else f"ขวา {abs(pd):.0f}°")
+        tilt = math.degrees(self.fpv_look[1])
+        lines = [f"กล้องหัน {side} · ก้มเงย {tilt:+.0f}°"]
+        if kd == "ackermann":
+            sd = math.degrees(rb.steer)
+            lines.append("ล้อหน้า ตรง" if abs(sd) < 0.5 else
+                         f"ล้อหน้า เลี้ยว{'ซ้าย' if sd > 0 else 'ขวา'} {abs(sd):.0f}°")
+        elif rb.has_flipper:
+            lines.append(f"Flipper {rb.flipper:.0f}°")
+        else:
+            lines.append(f"ทิศรถ {math.degrees(rb.yaw) % 360:.0f}°")
+        for k, t in enumerate(lines):
+            cv.create_text(x0 + 8, y0 + size + 36 + k * 18, anchor="w", fill="#f0b429" if k == 0 else "#ffffff",
+                           font=FONT, text=t)
 
     def update_telemetry(self):
         rb = self.robot

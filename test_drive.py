@@ -413,6 +413,39 @@ def _():
         root.destroy()
 
 
+@test("แผนผังทิศรถ/กล้อง มุมซ้ายบน: แสดงเฉพาะ FPV ทุกระบบขับ บอกมุมกล้องและล้อหน้า")
+def _():
+    import tkinter as tk
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        s = sim.Sim3D(root, sim.default_params)
+        root.update()
+
+        def texts():
+            cv = s.canvas
+            return [cv.itemcget(i, "text") for i in cv.find_all() if cv.type(i) == "text"]
+        for dk in sim.DRIVES:
+            s.dtype_var.set(sim.DRIVES[dk]["name"])
+            s._on_select()
+            for v in sim.VIEWS:
+                s.view.set(v)
+                s.fpv_look[0] = math.radians(-20)
+                s.robot.steer = math.radians(25)
+                s.draw()
+                shown = any(t.startswith("กล้องหัน") for t in texts())
+                assert shown == (v == sim.VIEWS[1]), f"{dk}: แผนผังแสดงผิดมุมมอง ({v})"
+            s.view.set(sim.VIEWS[1])
+            s.fpv_look[:] = [math.radians(-20), math.radians(-8)]
+            s.draw()
+            assert any("กล้องหัน ขวา 20°" in t for t in texts()), f"{dk}: ไม่บอกมุมกล้อง"
+            if dk == "ackermann":
+                assert any("ล้อหน้า เลี้ยวซ้าย 25°" in t for t in texts()), "ไม่บอกมุมล้อหน้า"
+        s._close()
+    finally:
+        root.destroy()
+
+
 @test("English: ทุกหน้าจอ (GUI, 3D, ผลทดสอบ, ตารางเปรียบเทียบ, จอยมือถือ, error) ไม่เหลืออักษรไทย")
 def _():
     import tkinter as tk
