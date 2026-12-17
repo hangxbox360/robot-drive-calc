@@ -355,7 +355,7 @@ def _():
     assert not errs, errs[0]
 
 
-@test("จอยมือถือ 2 แบบ: แบบเกม (จอยซ้าย=คันเร่ง ขวา=เลี้ยว) และแบบรถถัง (สไลเดอร์ซ้าย/ขวา) ทุกระบบขับ")
+@test("จอยมือถือ 2 แบบ + จอยกล้อง: แบบเกม (จอยเดียว) และแบบรถถัง (สไลเดอร์ซ้าย/ขวา) ทุกระบบขับ")
 def _():
     import math as m
     import tkinter as tk
@@ -372,7 +372,8 @@ def _():
             pass
 
     def drive(s, c, secs=1.5):
-        s.phone.cmd = dict({"mode": "game", "jx": 0, "jy": 0, "sx": 0, "L": 0, "R": 0, "rot": 0, "flip": 0}, **c)
+        s.phone.cmd = dict({"mode": "game", "jx": 0, "jy": 0, "L": 0, "R": 0, "rot": 0, "flip": 0,
+                          "cx": 0, "cy": 0}, **c)
         s.reset()
         x0, y0, a0 = s.robot.x, s.robot.y, s.robot.yaw
         for _ in range(int(secs * 30)):
@@ -393,12 +394,19 @@ def _():
             # แบบรถถัง: ดันทั้งสองข้าง = ตรง, ดันสวนกัน = หมุน
             tx, ty, ta = drive(s, {"mode": "tank", "L": 1, "R": 1})
             assert m.hypot(tx, ty) > 0.4 and abs(ta) < 0.1, f"{dk} แบบรถถัง: ดันทั้งสองข้างแล้วไม่วิ่งตรง"
-            _, _, ga = drive(s, {"jy": 0.6, "jx": 1})
+            _, _, ga = drive(s, {"jy": 0.6, "rot": -1} if dk == "mecanum" else {"jy": 0.6, "jx": 1})
             _, _, ka = drive(s, {"mode": "tank", "L": 1, "R": 0.2})
             assert ga < -0.1 and ka < -0.1, f"{dk}: เลี้ยวขวาแล้วไม่หันขวา (เกม {ga:.2f}, รถถัง {ka:.2f})"
             if dk != "ackermann":
                 sx, sy, sa = drive(s, {"mode": "tank", "L": -1, "R": 1})
                 assert sa > 0.3 and m.hypot(sx, sy) < 0.3, f"{dk} แบบรถถัง: ดันสวนกันแล้วไม่หมุนรอบตัว"
+        # จอยกล้อง: ขวา = หันขวา, ขึ้น = เงย, จำกัด ±30°, สลับไปมุมกล้องบนหุ่นยนต์
+        s.phone.cmd = dict(s.phone.cmd, cx=1, cy=1)
+        s.view.set(sim.VIEWS[0])
+        for _ in range(200):
+            s._cam_keys(0.04)
+        assert s.view.get() == sim.VIEWS[1], "หมุนกล้องจากมือถือแล้วไม่สลับเป็นกล้องบนหุ่นยนต์"
+        assert abs(s.fpv_look[0] + sim.CAM_LIMIT) < 1e-9 and abs(s.fpv_look[1] - sim.CAM_LIMIT) < 1e-9,             f"กล้องจากมือถือไม่หยุดที่ ±30° ({s.fpv_look})"
         s.phone.cmd = None
         s._close()
     finally:

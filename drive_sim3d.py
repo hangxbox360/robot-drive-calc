@@ -1247,11 +1247,11 @@ class Sim3D(tk.Toplevel):
                     if pc["L"] or pc["R"]:
                         return (0, 0, 0, (pc["L"], pc["R"]))
                     return (0, pc["rot"], 0)
-                fwd = pc["jy"]                      # แบบเกม: จอยซ้ายแกนตั้ง = คันเร่ง, จอยขวาแกนนอน = เลี้ยว
-                if self.robot.kind == "mecanum":    # Mecanum: จอยซ้ายแกนนอน = สไลด์ข้าง
-                    side, turn = -pc["sx"], -pc["jx"] + pc["rot"]
+                fwd = pc["jy"]                      # แบบเกม: จอยเดียว ขึ้น/ลง = เดินหน้า/ถอย
+                if self.robot.kind == "mecanum":    # Mecanum: ซ้าย/ขวา = สไลด์ข้าง, ปุ่ม ⟲/⟳ = หมุนตัว
+                    side, turn = -pc["jx"], pc["rot"]
                 else:
-                    turn = -pc["jx"] + pc["rot"]
+                    turn = -pc["jx"]
         return (fwd, turn, side)
 
     # ------------------------------------------------------------ ทดสอบอัตโนมัติ
@@ -1397,6 +1397,8 @@ class Sim3D(tk.Toplevel):
                 self.reset()
             elif a == "view":
                 self.cycle_view()
+            elif a == "camc":                       # กล้องตรง: หันหน้า ก้มเล็กน้อยเหมือนตอนเริ่ม
+                self.fpv_look[:] = [0.0, math.radians(-8)]
         n = ph.n_clients()
         txt = f"เชื่อมต่อแล้ว {n} เครื่อง" if n else f"รอมือถือ · รหัส {ph.token}"
         if self.phone_state.cget("text") != txt:
@@ -1437,10 +1439,13 @@ class Sim3D(tk.Toplevel):
         self.after(33, self.loop)
 
     def _cam_keys(self, dt):
-        """J/L = หันกล้องซ้าย/ขวา, I/K = เงย/ก้ม (กดค้าง) จำกัด ±30°"""
+        """J/L = หันกล้องซ้าย/ขวา, I/K = เงย/ก้ม (กดค้าง) หรือจอยกล้องบนมือถือ จำกัด ±30°"""
         ks = self.keys
         pan = (1 if "j" in ks else 0) - (1 if "l" in ks else 0)
         tilt = (1 if "i" in ks else 0) - (1 if "k" in ks else 0)
+        pc = self.phone.command() if self.phone and not (pan or tilt) else None
+        if pc:
+            pan, tilt = -pc["cx"], pc["cy"]
         if not pan and not tilt:
             return
         if self.view.get() != VIEWS[1]:            # กด IJKL ในมุมมองอื่น = สลับไปกล้องบนหุ่นยนต์

@@ -246,8 +246,10 @@ phone; `&m=tank` in the link opens tank mode directly. Use one thumb per side; b
 
 | Mode | Left thumb | Right thumb |
 |---|---|---|
-| 🎮 **Game** (two sticks) | Throttle: up = forward, down = reverse. On Mecanum it is a 2-axis stick: left/right = strafe | Turn left/right; with no throttle, spin in place. Rotate on Mecanum, steer on Ackermann |
-| 🚜 **Tank** (two sliders) | Left track/wheels | Right track/wheels. Both up = straight; opposite = spin in place. On Ackermann: average = throttle, difference = steering |
+| 🎮 **Game** (two sticks) | **Drive stick:** up/down = forward/reverse, left/right = turn (strafe on Mecanum, steer on Ackermann). On Mecanum, rotate with ⟲ / ⟳ | **Camera stick:** left/right = pan, up/down = tilt, ±30°. Switches to the on-board camera view |
+| 🚜 **Tank** (two sliders) | Left track/wheels | Right track/wheels. Both up = straight; opposite = spin in place. On Ackermann: average = throttle, difference = steering. Camera: ◀ ▲ ▼ ▶ buttons in the centre |
+
+**⌖ Centre camera** returns the camera to straight ahead (both modes).
 
 | On the phone | Action |
 |---|---|

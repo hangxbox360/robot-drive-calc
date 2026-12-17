@@ -163,7 +163,8 @@ class PhoneServer:
     def __init__(self):
         self.token = load_token()
         self.lock = threading.Lock()
-        self.cmd = {"mode": "game", "jx": 0.0, "jy": 0.0, "sx": 0.0, "L": 0.0, "R": 0.0, "rot": 0.0, "flip": 0.0}
+        self.cmd = {"mode": "game", "jx": 0.0, "jy": 0.0, "L": 0.0, "R": 0.0, "rot": 0.0, "flip": 0.0,
+                    "cx": 0.0, "cy": 0.0}
         self.last = 0.0
         self.clients = {}            # ip -> เวลาล่าสุด
         self.actions = []
@@ -208,8 +209,9 @@ class PhoneServer:
     # -------------------------------------------------------- ใช้จากแบบจำลอง
     def command(self):
         """คืน dict คำสั่งล่าสุด ถ้ามาภายใน DEADMAN วินาที ไม่งั้นคืน None (หุ่นยนต์หยุด)
-        mode "game": jy = คันเร่ง, sx = สไลด์ข้าง (จอยซ้าย), jx = เลี้ยว (จอยขวา)
-        mode "tank": L, R = ข้างซ้าย/ขวา (สไลเดอร์)   ทั้งสองแบบ: rot = หมุนตัว, flip = Flipper"""
+        mode "game": จอยเดียว jy = เดินหน้า/ถอย, jx = เลี้ยว (Mecanum = สไลด์ข้าง), rot = หมุนตัว
+        mode "tank": L, R = ข้างซ้าย/ขวา (สไลเดอร์)
+        ทั้งสองแบบ: flip = Flipper, cx/cy = หมุนกล้อง ซ้าย-ขวา/ขึ้น-ลง (อัตรา -1..1)"""
         with self.lock:
             if time.time() - self.last > DEADMAN:
                 return None
@@ -239,12 +241,12 @@ class PhoneServer:
             return max(lo, min(hi, v)) if v == v else 0.0     # ตัด NaN
         with self.lock:
             self.cmd = {"mode": "tank" if data.get("mode") == "tank" else "game",
-                        "jx": num("jx"), "jy": num("jy"), "sx": num("sx"),
-                        "L": num("L"), "R": num("R"), "rot": num("rot"), "flip": num("flip")}
+                        "jx": num("jx"), "jy": num("jy"), "L": num("L"), "R": num("R"),
+                        "rot": num("rot"), "flip": num("flip"), "cx": num("cx"), "cy": num("cy")}
             self.last = time.time()
             self.clients[ip] = self.last
             act = data.get("a")
-            if act in ("stop", "reset", "view"):
+            if act in ("stop", "reset", "view", "camc"):
                 self.actions.append(act)
             return dict(self.telemetry)
 
@@ -361,6 +363,13 @@ PAGE = r"""<!doctype html>
   .stick.v .knob { width: 70%; height: auto; aspect-ratio: 1; left: 15%; top: 50%; transform: translateY(-50%); }
   .stick.h .knob { height: 70%; width: auto; aspect-ratio: 1; top: 15%; left: 50%; transform: translateX(-50%); }
   .knob.r { background: #e8590c; border-color: #ffa94d; }
+  .knob.cam { background: #7048e8; border-color: #b197fc; }
+  #camPad button { font-size: 18px; padding: 10px 2px; background: #3b2f6e; }
+  #camPad #camC { background: #495057; font-size: 15px; }
+  .mode-tank #stop { padding: 12px 6px; font-size: 21px; }
+  .mode-tank #camPad #camC { flex: 1.3; font-size: 13px; padding: 6px 2px; }
+  .mode-tank #pad { gap: 6px; }
+  #pad { overflow-y: auto; overflow-x: hidden; }
   /* tank sliders */
   .slider { width: min(24vw, 150px); height: min(68vh, 360px); border-radius: 22px; background: #1f2428;
     border: 3px solid #495057; position: relative; }
@@ -370,7 +379,7 @@ PAGE = r"""<!doctype html>
     border: 3px solid #74c0fc; box-shadow: 0 4px 14px #0008; display: flex; align-items: center;
     justify-content: center; font-weight: 700; font-size: 18px; pointer-events: none; z-index: 1; }
   .thumb.r { background: #e8590c; border-color: #ffa94d; }
-  .mode-tank .game, .mode-game .tank { display: none !important; }
+  .mode-tank .game, .mode-game .tank, .notmec .mec { display: none !important; }
   #pad { width: min(30vw, 250px); flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px;
     justify-content: center; }
   button { font: inherit; font-size: 17px; font-weight: 700; border: 0; border-radius: 12px; color: #fff;
@@ -406,23 +415,27 @@ PAGE = r"""<!doctype html>
 </div>
 <div id="main">
   <div class="zone">
-    <div class="game stick v" id="sL"><div class="knob"></div></div>
+    <div class="game stick" id="sL"><div class="knob"></div></div>
     <div class="tank slider" id="tL"><div class="fill"></div><div class="thumb">L</div></div>
-    <div class="lbl" id="lblL">คันเร่ง: ขึ้น = เดินหน้า · ลง = ถอย</div>
+    <div class="lbl" id="lblL">ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว</div>
   </div>
   <div id="pad">
     <div class="row" id="modes"><button id="mGame">🎮 แบบเกม</button><button id="mTank">🚜 แบบรถถัง</button></div>
     <button id="stop">■ หยุด</button>
+    <div class="grp game mec">หมุนตัว</div>
+    <div class="row game mec"><button id="rotL">⟲ หมุนซ้าย</button><button id="rotR">หมุนขวา ⟳</button></div>
     <div class="grp flipper">Flipper</div>
     <div class="row flipper"><button id="flipU">▲ Flipper ขึ้น</button><button id="flipD">▼ Flipper ลง</button></div>
     <div class="grp">ความไวจอย <b id="sv">100%</b></div>
     <input id="speed" type="range" min="20" max="100" value="100">
+    <div class="grp">กล้อง ±30°</div>
+    <div class="row" id="camPad"><button class="tank" id="camL">◀</button><button class="tank" id="camU">▲</button><button class="tank" id="camD">▼</button><button class="tank" id="camR">▶</button><button id="camC">⌖ กล้องตรง</button></div>
     <div class="row"><button id="reset">↺ รีเซ็ต</button><button id="view">📷 มุมมอง</button></div>
   </div>
   <div class="zone">
-    <div class="game stick h" id="sR"><div class="knob r"></div></div>
+    <div class="game stick" id="sR"><div class="knob cam"></div></div>
     <div class="tank slider" id="tR"><div class="fill"></div><div class="thumb r">R</div></div>
-    <div class="lbl" id="lblR">เลี้ยว: ซ้าย / ขวา</div>
+    <div class="lbl" id="lblR">หมุนกล้อง: ซ้าย/ขวา = หัน · ขึ้น/ลง = เงย/ก้ม</div>
   </div>
 </div>
 <script>
@@ -437,7 +450,7 @@ async function goFull() {
 $("fs").addEventListener("click", goFull);
 if (navigator.wakeLock) { const wl = () => navigator.wakeLock.request("screen").catch(() => {}); wl();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wl(); }); }
-const st = { flip: 0, a: null };
+const st = { flip: 0, rot: 0, cx: 0, cy: 0, a: null };
 let kind = "", gain = 1;
 const dz = v => Math.abs(v) < 0.08 ? 0 : v;                 // dead zone
 
@@ -473,10 +486,10 @@ function control(el, kindOf, onMove) {
   return { release, redraw: () => { el.classList.toggle("v", kindOf() === "v"); el.classList.toggle("h", kindOf() === "h");
                                      release(); } };
 }
-const cmd = { jy: 0, sx: 0, jx: 0, L: 0, R: 0 };
-// Mecanum: left stick is 2-axis (up/down = drive, left/right = strafe), right stick = rotate
-const sL = control($("sL"), () => kind === "mecanum" ? "xy" : "v", (x, y) => { cmd.jy = y; cmd.sx = x; });
-const sR = control($("sR"), () => "h", (x, y) => { cmd.jx = x; });
+const cmd = { jy: 0, jx: 0, L: 0, R: 0, cx: 0, cy: 0 };
+// game mode: one drive stick (left) + camera stick (right)
+const sL = control($("sL"), () => "xy", (x, y) => { cmd.jx = x; cmd.jy = y; });
+const sR = control($("sR"), () => "xy", (x, y) => { cmd.cx = x; cmd.cy = y; });
 const tL = control($("tL"), () => "v", (x, y) => { cmd.L = y; });
 const tR = control($("tR"), () => "v", (x, y) => { cmd.R = y; });
 function releaseAll() { [sL, sR, tL, tR].forEach(c => c.release()); }
@@ -486,7 +499,7 @@ const qm = new URLSearchParams(location.search).get("m");          // ?m=tank or
 let mode = (qm || localStorage.getItem("joyMode")) === "tank" ? "tank" : "game";
 function setMode(m) {
   mode = m; localStorage.setItem("joyMode", m); releaseAll();
-  document.body.className = "mode-" + m;
+  document.body.className = "mode-" + m + (kind !== "mecanum" ? " notmec" : "");
   $("mGame").classList.toggle("sel", m === "game"); $("mTank").classList.toggle("sel", m === "tank");
   hints();
 }
@@ -501,7 +514,9 @@ function hold(id, key, val) {
   b.addEventListener("pointerdown", on); b.addEventListener("pointerup", off);
   b.addEventListener("pointercancel", off); b.addEventListener("lostpointercapture", off);
 }
-hold("flipU", "flip", 1); hold("flipD", "flip", -1);
+hold("flipU", "flip", 1); hold("flipD", "flip", -1); hold("rotL", "rot", 1); hold("rotR", "rot", -1);
+hold("camL", "cx", -1); hold("camR", "cx", 1); hold("camU", "cy", 1); hold("camD", "cy", -1);
+$("camC").addEventListener("pointerdown", () => { st.a = "camc"; });
 $("stop").addEventListener("pointerdown", () => { st.a = "stop"; releaseAll(); if (navigator.vibrate) navigator.vibrate(60); });
 $("reset").addEventListener("pointerdown", () => { st.a = "reset"; });
 $("view").addEventListener("pointerdown", () => { st.a = "view"; });
@@ -516,13 +531,17 @@ function hints() {
     $("lblL").textContent = ack ? "แบบรถยนต์: ดันเท่ากัน = ตรง · ต่างกัน = หักพวงมาลัย" : "สายพาน/ล้อซ้าย: ขึ้น = เดินหน้า";
     $("lblR").textContent = ack ? "" : "สายพาน/ล้อขวา: ดันสวนกัน = หมุนรอบตัว";
   } else {
-    $("lblL").textContent = mec ? "ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = สไลด์ข้าง" : "คันเร่ง: ขึ้น = เดินหน้า · ลง = ถอย";
-    $("lblR").textContent = mec ? "หมุนตัว: ซ้าย / ขวา" : ack ? "พวงมาลัย: ซ้าย / ขวา" : "เลี้ยว: ซ้าย / ขวา (ไม่เดินหน้า = หมุนรอบตัว)";
+    $("lblL").textContent = mec ? "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = สไลด์ข้าง"
+      : ack ? "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = หักพวงมาลัย"
+      : "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว (ไม่เดินหน้า = หมุนรอบตัว)";
+    $("lblR").textContent = "หมุนกล้อง: ซ้าย/ขวา = หัน · ขึ้น/ลง = เงย/ก้ม";
   }
 }
 function layout(k) {
   if (k === kind) return; kind = k;
   document.querySelectorAll(".flipper").forEach(e => e.style.display = k === "hybrid" ? "" : "none");
+  document.querySelectorAll(".mec").forEach(e => e.style.visibility = "");
+  document.body.classList.toggle("notmec", k !== "mecanum");
   sL.redraw(); hints();
 }
 setMode(mode); layout("wheel");
@@ -532,8 +551,8 @@ let busy = false, fails = 0;
 async function tick() {
   if (busy) return; busy = true;
   const g = gain;
-  const body = { mode, jy: cmd.jy * g, sx: cmd.sx * g, jx: cmd.jx * g, L: cmd.L * g, R: cmd.R * g,
-                 flip: st.flip, a: st.a };
+  const body = { mode, jy: cmd.jy * g, jx: cmd.jx * g, L: cmd.L * g, R: cmd.R * g, rot: st.rot * g,
+                 flip: st.flip, cx: cmd.cx || st.cx, cy: cmd.cy || st.cy, a: st.a };
   st.a = null;
   try {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 800);

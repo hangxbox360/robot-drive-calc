@@ -571,4 +571,7 @@ EN = {
     "แบบรถยนต์: ดันเท่ากัน = ตรง · ต่างกัน = หักพวงมาลัย": "Car mode: equal = straight · different = steer",
     "สายพาน/ล้อซ้าย: ขึ้น = เดินหน้า": "Left track/wheels: up = forward",
     "สายพาน/ล้อขวา: ดันสวนกัน = หมุนรอบตัว": "Right track/wheels: opposite = spin in place",
+    "กล้อง ±30°": "Camera ±30°",
+    "⌖ กล้องตรง": "⌖ Centre camera",
+    "หมุนกล้อง: ซ้าย/ขวา = หัน · ขึ้น/ลง = เงย/ก้ม": "Camera: left/right = pan · up/down = tilt",
 }
