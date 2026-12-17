@@ -1,0 +1,481 @@
+"""
+phone_joy.py — ใช้มือถือเป็นจอยบังคับหุ่นยนต์ในแบบจำลอง 3D ผ่าน Wi-Fi
+
+คอมพิวเตอร์เปิดเว็บเซิร์ฟเวอร์เล็ก ๆ (ไลบรารีมาตรฐานของ Python เท่านั้น)
+มือถือที่อยู่ใน Wi-Fi เดียวกันเปิดเบราว์เซอร์ไปที่ http://<IP คอม>:<พอร์ต>/?k=<รหัส>
+แล้วจะได้หน้าจอยสัมผัส ส่งคำสั่ง 20 ครั้ง/วินาที
+
+ความปลอดภัย:
+  * ต้องมีรหัส 4 หลัก (สุ่มทุกครั้งที่เปิด) คนอื่นในเครือข่ายเดียวกันบังคับไม่ได้ถ้าไม่รู้รหัส
+  * Dead-man: ถ้าไม่ได้รับคำสั่งเกิน 0.4 วินาที (หลุด Wi-Fi / ปิดจอ) หุ่นยนต์หยุดเอง
+"""
+import json
+import os
+import random
+import socket
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+DEADMAN = 0.4          # วินาที
+PORTS = range(8765, 8776)
+TOKEN_FILE = os.path.join(os.path.expanduser("~"), ".drive_sim_phone.json")
+
+
+def load_token():
+    """รหัสคงที่ (เก็บในไฟล์) เพื่อให้ไอคอนแอปบนมือถือใช้ได้ทุกครั้ง ไม่ต้องสแกน/พิมพ์ใหม่"""
+    try:
+        with open(TOKEN_FILE, encoding="utf-8") as f:
+            t = json.load(f).get("token", "")
+        if len(t) == 4 and t.isdigit():
+            return t
+    except (OSError, ValueError, AttributeError):
+        pass
+    t = f"{random.SystemRandom().randint(0, 9999):04d}"
+    try:
+        with open(TOKEN_FILE, "w", encoding="utf-8") as f:
+            json.dump({"token": t}, f)
+    except OSError:
+        pass
+    return t
+
+
+def new_token():
+    try:
+        os.remove(TOKEN_FILE)
+    except OSError:
+        pass
+    return load_token()
+
+
+def _png(size):
+    """ไอคอนแอป (PNG) วาดด้วยโค้ด ไม่ต้องใช้ไลบรารีภาพ: พื้นน้ำเงินเข้ม + จอยวงกลม + ปุ่มแดง"""
+    import struct
+    import zlib
+    rows = []
+    c = size / 2
+    for y in range(size):
+        row = bytearray([0])
+        for x in range(size):
+            dx, dy = x - c + 0.5, y - c + 0.5
+            r = (dx * dx + dy * dy) ** 0.5
+            col = (20, 23, 26)
+            # มุมมน
+            k = size * 0.22
+            qx, qy = max(abs(dx) - (c - k), 0), max(abs(dy) - (c - k), 0)
+            if (qx * qx + qy * qy) ** 0.5 > k:
+                col = (0, 0, 0, 0)
+            else:
+                if r < size * 0.36:
+                    col = (43, 48, 53)
+                if abs(r - size * 0.36) < size * 0.025:
+                    col = (116, 192, 252)
+                if r < size * 0.17:
+                    col = (25, 113, 194)
+                if ((x - size * 0.78) ** 2 + (y - size * 0.22) ** 2) ** 0.5 < size * 0.09:
+                    col = (201, 42, 42)
+            row += bytes(col if len(col) == 4 else col + (255,))
+        rows.append(bytes(row))
+    raw = zlib.compress(b"".join(rows), 9)
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+
+
+_ICONS = {}
+
+
+def icon(size):
+    if size not in _ICONS:
+        _ICONS[size] = _png(size)
+    return _ICONS[size]
+
+
+def local_ips():
+    """IPv4 ของเครื่องนี้ทั้งหมด (ยกเว้น 127.x) — เรียงให้ IP ที่ใช้ออกเน็ตขึ้นก่อน"""
+    ips = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ips.append(s.getsockname()[0])
+        s.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips:
+                ips.append(ip)
+    except OSError:
+        pass
+    ips = [ip for ip in ips if not ip.startswith(("127.", "169.254."))]
+    return ips or ["127.0.0.1"]
+
+
+def ip_kinds():
+    """{ip: "Wi-Fi" | "USB"} จาก ipconfig /all (Windows) — ใช้จัดลำดับและติดป้ายลิงก์"""
+    import subprocess
+    import sys
+    if sys.platform != "win32":
+        return {}
+    try:
+        out = subprocess.run(["ipconfig", "/all"], capture_output=True, timeout=4,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    kinds, block = {}, []
+
+    def flush():
+        text = " ".join(block).lower()
+        kind = ("USB" if ("remote ndis" in text or "rndis" in text or "usb" in text)
+                else "Wi-Fi" if ("wireless" in text or "wi-fi" in text or "wlan" in text) else None)
+        if kind:
+            for line in block:
+                if "IPv4" in line and ":" in line:
+                    kinds[line.rsplit(":", 1)[1].split("(")[0].strip()] = kind
+    for line in out.decode("mbcs", "ignore").splitlines():
+        if line and not line[0].isspace():                 # หัวข้อการ์ดเครือข่ายใหม่
+            flush()
+            block = []
+        block.append(line)
+    flush()
+    return kinds
+
+
+class PhoneServer:
+    def __init__(self):
+        self.token = load_token()
+        self.lock = threading.Lock()
+        self.cmd = {"jx": 0.0, "jy": 0.0, "rot": 0.0, "flip": 0.0}
+        self.last = 0.0
+        self.clients = {}            # ip -> เวลาล่าสุด
+        self.actions = []
+        self.telemetry = {}
+        self.httpd = None
+        self.port = None
+
+    # -------------------------------------------------------- เปิด/ปิด
+    def start(self):
+        srv = self
+        last_err = None
+        for port in PORTS:
+            try:
+                self.httpd = ThreadingHTTPServer(("0.0.0.0", port), _make_handler(srv))
+                self.port = port
+                break
+            except OSError as e:
+                last_err = e
+        if not self.httpd:
+            raise OSError(f"เปิดพอร์ต {PORTS.start}-{PORTS.stop - 1} ไม่ได้: {last_err}")
+        self.httpd.daemon_threads = True
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        return self
+
+    def stop(self):
+        if self.httpd:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
+
+    def urls(self, labelled=False):
+        """ลิงก์สำหรับมือถือ — USB tethering ขึ้นก่อน (เสถียรสุด) ตามด้วย Wi-Fi"""
+        kinds = ip_kinds()
+        order = {"USB": 0, "Wi-Fi": 1}
+        ips = sorted(local_ips(), key=lambda ip: order.get(kinds.get(ip), 2))
+        out = []
+        for ip in ips:
+            u = f"http://{ip}:{self.port}/?k={self.token}"
+            out.append(f"{kinds.get(ip, 'อื่น ๆ'):<6} {u}" if labelled else u)
+        return out
+
+    # -------------------------------------------------------- ใช้จากแบบจำลอง
+    def command(self):
+        """คืน (jx, jy, rot, flip) ถ้ามีคำสั่งใหม่ภายใน DEADMAN วินาที ไม่งั้นคืน None"""
+        with self.lock:
+            if time.time() - self.last > DEADMAN:
+                return None
+            c = self.cmd
+            return c["jx"], c["jy"], c["rot"], c["flip"]
+
+    def pop_actions(self):
+        with self.lock:
+            a, self.actions = self.actions, []
+            return a
+
+    def n_clients(self):
+        now = time.time()
+        with self.lock:
+            return sum(1 for t in self.clients.values() if now - t < 2.0)
+
+    def set_telemetry(self, d):
+        with self.lock:
+            self.telemetry = d
+
+    # -------------------------------------------------------- รับจากมือถือ
+    def _receive(self, ip, data):
+        def num(k, lo=-1.0, hi=1.0):
+            try:
+                v = float(data.get(k, 0))
+            except (TypeError, ValueError):
+                return 0.0
+            return max(lo, min(hi, v)) if v == v else 0.0     # ตัด NaN
+        with self.lock:
+            self.cmd = {"jx": num("jx"), "jy": num("jy"), "rot": num("rot"), "flip": num("flip")}
+            self.last = time.time()
+            self.clients[ip] = self.last
+            act = data.get("a")
+            if act in ("stop", "reset", "view"):
+                self.actions.append(act)
+            return dict(self.telemetry)
+
+
+def _make_handler(srv):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):            # ไม่พิมพ์ log ทุกคำขอ
+            pass
+
+        def _ok_token(self):
+            q = parse_qs(urlparse(self.path).query)
+            return q.get("k", [""])[0] == srv.token
+
+        def _send(self, code, body, ctype):
+            b = body if isinstance(body, bytes) else body.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(b)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path in ("/icon-192.png", "/icon-512.png"):
+                self._send(200, icon(192 if "192" in path else 512), "image/png")
+                return
+            if path == "/manifest.json":
+                k = parse_qs(urlparse(self.path).query).get("k", [""])[0]
+                self._send(200, json.dumps({
+                    "name": "จอยหุ่นยนต์ (แบบจำลอง 3D)", "short_name": "จอยหุ่นยนต์",
+                    "start_url": f"/?k={k}", "scope": "/", "display": "fullscreen",
+                    "orientation": "landscape", "background_color": "#14171a", "theme_color": "#14171a",
+                    "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                              {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}]},
+                    ensure_ascii=False), "application/manifest+json; charset=utf-8")
+                return
+            if path in ("/", "/index.html"):
+                if not self._ok_token():
+                    self._send(403, PIN_PAGE, "text/html; charset=utf-8")
+                else:
+                    self._send(200, PAGE, "text/html; charset=utf-8")
+            else:
+                self._send(404, "not found", "text/plain")
+
+        def do_POST(self):
+            if urlparse(self.path).path != "/cmd" or not self._ok_token():
+                self._send(403, '{"err":"รหัสไม่ถูกต้อง"}', "application/json")
+                return
+            n = min(int(self.headers.get("Content-Length") or 0), 4096)
+            try:
+                data = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(data, dict):
+                    raise ValueError
+            except ValueError:
+                self._send(400, '{"err":"bad json"}', "application/json")
+                return
+            tel = srv._receive(self.client_address[0], data)
+            self._send(200, json.dumps(tel, ensure_ascii=False), "application/json; charset=utf-8")
+    return H
+
+
+PIN_PAGE = """<!doctype html><html lang="th"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>จอยหุ่นยนต์</title>
+<body style="font-family:sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;
+align-items:center;justify-content:center;height:100vh;margin:0">
+<h2>ใส่รหัส 4 หลัก</h2><p style="color:#aaa">ดูรหัสได้ที่แท็บ "ควบคุม" ในแบบจำลอง 3D บนคอม</p>
+<form onsubmit="location.search='?k='+document.getElementById('k').value;return false">
+<input id="k" inputmode="numeric" maxlength="4" autofocus
+ style="font-size:40px;width:160px;text-align:center;letter-spacing:8px">
+<button style="font-size:28px;margin-left:8px">ตกลง</button></form></body></html>"""
+
+
+PAGE = r"""<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>จอยหุ่นยนต์</title>
+<link rel="manifest" id="mf" href="/manifest.json">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="theme-color" content="#14171a">
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #14171a; color: #e9ecef;
+    font-family: "Leelawadee UI", "Noto Sans Thai", system-ui, sans-serif; overflow: hidden; touch-action: none; }
+  #top { display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: #1f2428; font-size: 14px; flex-wrap: wrap; }
+  #dot { width: 12px; height: 12px; border-radius: 50%; background: #e03131; flex: none; }
+  #dot.ok { background: #2f9e44; }
+  #name { font-weight: 700; }
+  .t { color: #adb5bd; } .t b { color: #fff; }
+  #status { margin-left: auto; font-weight: 700; }
+  #main { display: flex; height: calc(100% - 44px); }
+  #joyzone { flex: 1.2; display: flex; align-items: center; justify-content: center; position: relative; }
+  #joy { width: min(70vw, 62vh, 300px); height: min(70vw, 62vh, 300px); border-radius: 50%;
+    background: radial-gradient(#2b3035, #1f2428); border: 3px solid #495057; position: relative; }
+  #joy::before, #joy::after { content: ""; position: absolute; background: #343a40; }
+  #joy::before { left: 50%; top: 8%; bottom: 8%; width: 2px; }
+  #joy::after { top: 50%; left: 8%; right: 8%; height: 2px; }
+  #knob { width: 38%; height: 38%; border-radius: 50%; background: #1971c2; border: 3px solid #74c0fc;
+    position: absolute; left: 31%; top: 31%; z-index: 2; box-shadow: 0 4px 14px #0008; }
+  #joyhint { position: absolute; bottom: 6px; width: 100%; text-align: center; color: #868e96; font-size: 13px; }
+  #pad { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 12px; justify-content: center; }
+  button { font: inherit; font-size: 20px; font-weight: 700; border: 0; border-radius: 14px; color: #fff;
+    background: #343a40; padding: 16px 8px; touch-action: none; }
+  button:active, button.on { filter: brightness(1.5); }
+  .row { display: flex; gap: 10px; } .row button { flex: 1; min-width: 0; }
+  #stop { background: #c92a2a; font-size: 26px; padding: 22px 8px; }
+  #reset { background: #495057; }
+  .grp { color: #868e96; font-size: 13px; margin-bottom: -6px; }
+  #speed { width: 100%; }
+  @media (orientation: portrait) {
+    #main { flex-direction: column; }
+    #joyzone { flex: 1; }
+    #pad { flex: none; padding-top: 0; gap: 8px; }
+    #top { font-size: 12px; gap: 6px; padding: 6px 8px; }
+    button { font-size: 17px; padding: 13px 6px; }
+    #stop { padding: 16px 6px; }
+  }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="dot"></div><span id="name">กำลังเชื่อมต่อ...</span>
+  <span class="t">ความเร็ว <b id="v">-</b></span>
+  <span class="t">แบต <b id="bat">-</b></span>
+  <span class="t">เอียง <b id="pitch">-</b></span>
+  <span class="t">พื้น <b id="surf">-</b></span>
+  <span id="status"></span>
+  <button id="fs" style="font-size:14px;padding:4px 10px;border-radius:8px">⛶ เต็มจอ</button>
+</div>
+<div id="main">
+  <div id="joyzone">
+    <div id="joy"><div id="knob"></div></div>
+    <div id="joyhint">ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว</div>
+  </div>
+  <div id="pad">
+    <button id="stop">■ หยุด</button>
+    <div class="grp" id="g2">หมุนตัว</div>
+    <div class="row" id="rowRot"><button id="rotL">⟲ หมุนซ้าย</button><button id="rotR">หมุนขวา ⟳</button></div>
+    <div class="grp" id="g3">Flipper</div>
+    <div class="row" id="rowFlip"><button id="flipU">▲ Flipper ขึ้น</button><button id="flipD">▼ Flipper ลง</button></div>
+    <div class="grp">ความไวจอย <b id="sv">100%</b></div>
+    <input id="speed" type="range" min="20" max="100" value="100">
+    <div class="row"><button id="reset">↺ รีเซ็ต</button><button id="view">📷 มุมมอง</button></div>
+  </div>
+</div>
+<script>
+const K = new URLSearchParams(location.search).get("k") || "";
+document.getElementById("mf").href = "/manifest.json?k=" + encodeURIComponent(K);
+// เต็มจอ + ล็อกแนวนอน (Android Chrome)
+async function goFull() {
+  try { await document.documentElement.requestFullscreen({ navigationUI: "hide" }); } catch (e) {}
+  try { await screen.orientation.lock("landscape"); } catch (e) {}
+}
+document.getElementById("fs").addEventListener("click", goFull);
+if (navigator.wakeLock) { const wl = () => navigator.wakeLock.request("screen").catch(() => {}); wl();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) wl(); }); }
+const st = { jx: 0, jy: 0, rot: 0, flip: 0, a: null };
+let kind = "", gain = 1;
+
+// ---------- จอย
+const joy = document.getElementById("joy"), knob = document.getElementById("knob");
+let jid = null;
+function setJoy(e) {
+  const r = joy.getBoundingClientRect();
+  let x = (e.clientX - r.left) / r.width * 2 - 1, y = (e.clientY - r.top) / r.height * 2 - 1;
+  const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+  knob.style.left = (31 + x * 31) + "%"; knob.style.top = (31 + y * 31) + "%";
+  const dz = v => Math.abs(v) < 0.08 ? 0 : v;           // dead zone
+  st.jx = dz(x); st.jy = dz(-y);
+}
+function relJoy() { jid = null; st.jx = st.jy = 0; knob.style.left = knob.style.top = "31%"; }
+joy.addEventListener("pointerdown", e => { jid = e.pointerId; joy.setPointerCapture(jid); setJoy(e); });
+joy.addEventListener("pointermove", e => { if (e.pointerId === jid) setJoy(e); });
+joy.addEventListener("pointerup", relJoy); joy.addEventListener("pointercancel", relJoy);
+
+// ---------- ปุ่มกดค้าง
+function hold(id, key, val) {
+  const b = document.getElementById(id);
+  const on = e => { e.preventDefault(); b.setPointerCapture(e.pointerId); st[key] = val; b.classList.add("on"); };
+  const off = () => { st[key] = 0; b.classList.remove("on"); };
+  b.addEventListener("pointerdown", on); b.addEventListener("pointerup", off);
+  b.addEventListener("pointercancel", off); b.addEventListener("lostpointercapture", off);
+}
+hold("rotL", "rot", 1); hold("rotR", "rot", -1); hold("flipU", "flip", 1); hold("flipD", "flip", -1);
+document.getElementById("stop").addEventListener("pointerdown", () => { st.a = "stop"; relJoy(); if (navigator.vibrate) navigator.vibrate(60); });
+document.getElementById("reset").addEventListener("pointerdown", () => { st.a = "reset"; });
+document.getElementById("view").addEventListener("pointerdown", () => { st.a = "view"; });
+const sp = document.getElementById("speed");
+sp.addEventListener("input", () => { gain = sp.value / 100; document.getElementById("sv").textContent = sp.value + "%"; });
+document.addEventListener("visibilitychange", () => { if (document.hidden) relJoy(); });
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+// ---------- ส่งคำสั่ง 20 ครั้ง/วินาที
+let busy = false, fails = 0;
+const $ = id => document.getElementById(id);
+function layout(k) {
+  if (k === kind) return; kind = k;
+  const mec = k === "mecanum", flip = k === "hybrid", ack = k === "ackermann";
+  $("rowRot").style.display = $("g2").style.display = mec ? "" : "none";
+  $("rowFlip").style.display = $("g3").style.display = flip ? "" : "none";
+  $("joyhint").textContent = mec ? "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = สไลด์ข้าง"
+    : ack ? "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = หักพวงมาลัย"
+    : "ลากจอย: ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว (ไม่เดินหน้า = หมุนรอบตัว)";
+}
+async function tick() {
+  if (busy) return; busy = true;
+  const body = { jx: st.jx * gain, jy: st.jy * gain, rot: st.rot * gain, flip: st.flip, a: st.a };
+  st.a = null;
+  try {
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 800);
+    const r = await fetch("/cmd?k=" + encodeURIComponent(K), { method: "POST", body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" }, signal: ctl.signal, cache: "no-store" });
+    clearTimeout(to);
+    if (r.status === 403) { location.search = ""; return; }
+    const t = await r.json(); fails = 0;
+    $("dot").className = "ok";
+    if (t.name) {
+      $("name").textContent = t.name; layout(t.kind);
+      $("v").textContent = t.v; $("bat").textContent = t.bat; $("pitch").textContent = t.pitch;
+      $("surf").textContent = t.surf;
+      $("view").textContent = "📷 " + (t.view || "มุมมอง");
+      $("status").textContent = t.auto ? "ทดสอบอัตโนมัติ (จอยไม่ทำงาน)" : t.status;
+      $("status").style.color = t.ok && !t.auto ? "#69db7c" : "#ff8787";
+    }
+  } catch (e) {
+    if (++fails > 3) { $("dot").className = ""; $("name").textContent = "ขาดการเชื่อมต่อ"; $("status").textContent = ""; }
+  } finally { busy = false; }
+}
+setInterval(tick, 50); tick();
+</script>
+</body>
+</html>"""
+
+
+if __name__ == "__main__":
+    srv = PhoneServer().start()
+    print("เปิดเซิร์ฟเวอร์ทดสอบแล้ว (ไม่มีแบบจำลอง):")
+    for u in srv.urls():
+        print("  ", u)
+    try:
+        while True:
+            time.sleep(1)
+            print("cmd:", srv.command(), "clients:", srv.n_clients(), end="\r")
+    except KeyboardInterrupt:
+        srv.stop()

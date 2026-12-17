@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>คู่มือการคำนวณและการใช้งานโปรแกรมออกแบบระบบขับเคลื่อนหุ่นยนต์</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  body { font-family: "Leelawadee UI", "Tahoma", sans-serif; font-size: 10.5pt; line-height: 1.6; color: #1f2328; }
+  h1 { font-size: 20pt; margin: 0 0 4px; color: #0b3d2e; }
+  h2 { font-size: 14pt; color: #0b3d2e; border-bottom: 2px solid #2f6f3e; padding-bottom: 3px; margin-top: 22px; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; color: #2f6f3e; margin: 14px 0 4px; page-break-after: avoid; }
+  .cover { border-left: 6px solid #2f6f3e; padding: 6px 14px; margin-bottom: 14px; background: #f3f8f4; }
+  .sub { color: #57606a; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 9.8pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #d0d7de; padding: 4px 7px; vertical-align: top; text-align: left; }
+  th { background: #eaf3ec; }
+  td.n { text-align: right; font-family: Consolas, monospace; }
+  code, pre { font-family: Consolas, monospace; font-size: 9.3pt; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; padding: 7px 10px; border-radius: 4px; white-space: pre-wrap; page-break-inside: avoid; }
+  .f { font-family: "Cambria Math", Cambria, serif; font-size: 11pt; background: #fbfbf4; border: 1px solid #e6e2c3; padding: 5px 10px; margin: 5px 0; border-radius: 4px; }
+  .note { background: #fff8e6; border-left: 4px solid #d4a72c; padding: 6px 10px; margin: 8px 0; page-break-inside: avoid; }
+  .ok { color: #1a7f37; font-weight: bold; } .bad { color: #cf222e; font-weight: bold; }
+  .step { counter-increment: s; }
+  .pb { page-break-before: always; }
+  .two { display: flex; gap: 14px; align-items: flex-start; }
+  .two > div { flex: 1; }
+  kbd { border: 1px solid #8c959f; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; font-family: Consolas, monospace; font-size: 9pt; background: #fff; }
+  ul, ol { margin: 4px 0 8px; padding-left: 22px; }
+  li { margin: 1px 0; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>คู่มือการคำนวณและการใช้งานโปรแกรม<br>ออกแบบระบบขับเคลื่อนหุ่นยนต์ภาคพื้น</h1>
+  <div class="sub">ประกอบหลักสูตรการผลิตกำลังคนทักษะสูงด้านการใช้งานและการบำรุงรักษาหุ่นยนต์ทางยุทธวิธี · หน่วยที่ 2 ระบบขับเคลื่อนและพลังงาน<br>
+  ชุดโปรแกรม: <code>drive_calc.py</code> · <code>drive_gui.py</code> · <code>drive_sim3d.py</code> · <code>test_drive.py</code> &nbsp;|&nbsp; ธันวาคม 2569</div>
+</div>
+
+<h3>สารบัญ</h3>
+<ol>
+  <li>แนวคิดการออกแบบระบบขับเคลื่อน</li>
+  <li>การคำนวณทีละขั้น พร้อมตัวอย่างโจทย์ในเอกสาร</li>
+  <li>กรณีสายพาน, Flipper และแบตเตอรี่</li>
+  <li>การติดตั้งและเปิดโปรแกรม</li>
+  <li>โปรแกรมคำนวณแบบบรรทัดคำสั่ง (<code>drive_calc.py</code>)</li>
+  <li>โปรแกรม GUI (<code>drive_gui.py</code>)</li>
+  <li>แบบจำลอง 3 มิติและระบบควบคุม (<code>drive_sim3d.py</code>)</li>
+  <li>การทดสอบอัตโนมัติ (<code>test_drive.py</code>) และข้อจำกัด</li>
+</ol>
+
+<h2>1. แนวคิดการออกแบบระบบขับเคลื่อน</h2>
+<p>ระบบขับเคลื่อนเปลี่ยนพลังงานไฟฟ้าจากแบตเตอรี่ให้เป็นการเคลื่อนที่ ผู้ออกแบบต้องเริ่มจาก <b>ภารกิจและข้อกำหนดผู้ใช้ (User Requirement)</b> แล้วแปลงเป็นตัวเลขทางวิศวกรรม จากนั้นคำนวณแรง แรงบิด รอบ และกำลัง เพื่อเลือกมอเตอร์และเกียร์ ก่อนออกแบบ CAD/CAE และทดสอบจริง</p>
+<pre>Requirement → แรงต้าน → แรงบิด/รอบ/กำลังที่ล้อ → เลือกมอเตอร์ → อัตราทดเกียร์
+→ ตรวจสอบ (แรงบิดพอ? ความเร็วพอ? กำลังพอ?) → Flipper → แบตเตอรี่ → CAD/CAE → ทดสอบ</pre>
+
+<table>
+  <tr><th>พารามิเตอร์</th><th>ใช้กำหนด</th></tr>
+  <tr><td>มวลหุ่นยนต์, Payload</td><td>แรงต้านทุกชนิด → ขนาดมอเตอร์</td></tr>
+  <tr><td>รัศมีล้อ / sprocket</td><td>แรงบิดที่ล้อ (T = F·r) และรอบล้อ</td></tr>
+  <tr><td>ทางชันที่ต้องไต่</td><td>แรงต้านทางชัน (มักเป็นแรงที่ใหญ่ที่สุด)</td></tr>
+  <tr><td>ความเร็ว, เวลาเร่ง</td><td>รอบล้อ, แรงเร่ง, กำลัง</td></tr>
+  <tr><td>ระยะเวลาใช้งาน</td><td>ขนาดแบตเตอรี่</td></tr>
+  <tr><td>ชนิดระบบขับ (ล้อ/สายพาน)</td><td>แรงต้านการเลี้ยว, ความสามารถข้ามสิ่งกีดขวาง</td></tr>
+  <tr><td>Safety Factor (SF)</td><td>เผื่อความไม่แน่นอน (ทั่วไป 1.5–2)</td></tr>
+</table>
+
+<h3>เปรียบเทียบล้อกับสายพาน (ผลทดสอบของ สทป.)</h3>
+<table>
+  <tr><th>รายการ</th><th>แบบล้อ</th><th>แบบสายพาน + Flipper</th></tr>
+  <tr><td>น้ำหนักฐาน</td><td>7.6 กก.</td><td>20 กก.</td></tr>
+  <tr><td>ข้ามช่องว่าง / ขั้นต่างระดับ</td><td>15 / 8 ซม.</td><td>40 / 20 ซม.</td></tr>
+  <tr><td>ทางลาด</td><td>16.7°</td><td>31°</td></tr>
+  <tr><td>บันไดมาตรฐาน</td><td class="bad">ไม่ได้</td><td class="ok">ได้ (ลูกตั้ง 20 ซม.)</td></tr>
+  <tr><td>พื้นคอนกรีต / ทราย</td><td>ดีมาก / ต่ำ</td><td>ดี / ปานกลาง–ดี</td></tr>
+</table>
+
+<h2 class="pb">2. การคำนวณทีละขั้น</h2>
+<div class="two">
+<div>
+<h3>โจทย์ตัวอย่าง (จากเอกสารหลักสูตร)</h3>
+<table>
+  <tr><th>ข้อมูล</th><th>ค่า</th></tr>
+  <tr><td>มวลหุ่นยนต์ + Payload</td><td class="n">35 + 30 = 65 kg</td></tr>
+  <tr><td>รัศมีล้อ r</td><td class="n">0.1 m</td></tr>
+  <tr><td>ทางชัน θ</td><td class="n">17°</td></tr>
+  <tr><td>C<sub>rr</sub></td><td class="n">0.2</td></tr>
+  <tr><td>ความเร็ว v</td><td class="n">1 m/s (3.6 km/h)</td></tr>
+  <tr><td>เวลาเร่ง t<sub>a</sub></td><td class="n">3 s</td></tr>
+  <tr><td>Safety Factor</td><td class="n">1.5</td></tr>
+  <tr><td>มอเตอร์ขับ</td><td class="n">2 ตัว (ซ้าย/ขวา)</td></tr>
+</table>
+</div>
+<div>
+<h3>แผนภาพแรงบนทางชัน</h3>
+<svg viewBox="0 0 300 190" width="100%">
+  <polygon points="10,175 290,175 290,90" fill="#eadbc8" stroke="#bc8a5f"/>
+  <text x="235" y="168" font-size="12" fill="#6e4b2a">θ = 17°</text>
+  <g transform="translate(150,132) rotate(-17)">
+    <rect x="-40" y="-30" width="80" height="26" rx="4" fill="#2f6f3e"/>
+    <circle cx="-26" cy="-4" r="9" fill="#333"/><circle cx="26" cy="-4" r="9" fill="#333"/>
+    <line x1="40" y1="-17" x2="100" y2="-17" stroke="#1a7f37" stroke-width="3" marker-end="url(#a)"/>
+    <text x="62" y="-24" font-size="11" fill="#1a7f37">F_drive</text>
+    <line x1="-40" y1="-17" x2="-100" y2="-17" stroke="#cf222e" stroke-width="3" marker-end="url(#a2)"/>
+    <text x="-132" y="-24" font-size="10" fill="#cf222e">F_r + F_g + F_a</text>
+  </g>
+  <line x1="150" y1="110" x2="150" y2="168" stroke="#0969da" stroke-width="2" marker-end="url(#a3)"/>
+  <text x="156" y="160" font-size="11" fill="#0969da">m·g</text>
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#1a7f37"/></marker>
+    <marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#cf222e"/></marker>
+    <marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8z" fill="#0969da"/></marker>
+  </defs>
+</svg>
+</div>
+</div>
+
+<h3>ขั้นที่ 1: แรงต้านการเคลื่อนที่</h3>
+<div class="f">F<sub>r</sub> = C<sub>rr</sub>·m·g·cos θ &nbsp;&nbsp;|&nbsp;&nbsp; F<sub>g</sub> = m·g·sin θ &nbsp;&nbsp;|&nbsp;&nbsp; F<sub>a</sub> = m·(v / t<sub>a</sub>) &nbsp;&nbsp;|&nbsp;&nbsp; F<sub>total</sub> = F<sub>r</sub> + F<sub>g</sub> + F<sub>a</sub></div>
+<table>
+  <tr><th>แรง</th><th>แทนค่า</th><th>ผล</th><th>สัดส่วน</th></tr>
+  <tr><td>Rolling F<sub>r</sub></td><td>0.2 × 65 × 9.81 × cos17° = 0.2 × 637.7 × 0.956</td><td class="n">122.0 N</td><td class="n">37%</td></tr>
+  <tr><td>Grade F<sub>g</sub></td><td>65 × 9.81 × sin17° = 637.7 × 0.292</td><td class="n">186.4 N</td><td class="n">56%</td></tr>
+  <tr><td>Accel F<sub>a</sub></td><td>65 × (1/3)</td><td class="n">21.7 N</td><td class="n">7%</td></tr>
+  <tr><th>รวม</th><th></th><th class="n">330.1 N</th><th></th></tr>
+</table>
+
+<h3>ขั้นที่ 2: แรงบิดที่ล้อ</h3>
+<div class="f">T<sub>wheel</sub> = F<sub>total</sub> · r · SF ÷ (จำนวนมอเตอร์)</div>
+<p>T = 330.1 × 0.1 = 33.0 N·m → × 1.5 = <b>49.5 N·m</b> → แบ่ง 2 มอเตอร์ = <b>24.75 N·m ต่อมอเตอร์</b></p>
+
+<h3>ขั้นที่ 3: รอบล้อและกำลัง</h3>
+<div class="f">n<sub>wheel</sub> = v · 60 / (2π r) &nbsp;&nbsp;|&nbsp;&nbsp; P = F<sub>total</sub> · v</div>
+<p>n = 1 × 60 / (2π × 0.1) = <b>95.5 rpm</b> &nbsp;·&nbsp; P = 330.1 × 1 = <b>330 W</b> (มอเตอร์ละ 165 W ขณะไต่ 17° ที่ความเร็วเต็ม)</p>
+
+<h3>ขั้นที่ 4: เลือกมอเตอร์</h3>
+<p>มอเตอร์ในเอกสาร: Brushless DC 150 W, 24 V, รอบ nominal 5,000 rpm, แรงบิด nominal 0.879 N·m, ประสิทธิภาพ 82%, กำลังสูงสุด 460 W</p>
+
+<h3>ขั้นที่ 5: หาช่วงอัตราทดเกียร์ (i) ที่ใช้ได้</h3>
+<div class="f">เงื่อนไขแรงบิด: i ≥ T<sub>wheel</sub> / (T<sub>motor</sub> · η<sub>gear</sub>) &nbsp;&nbsp;|&nbsp;&nbsp; เงื่อนไขความเร็ว: i ≤ n<sub>motor</sub> / n<sub>wheel</sub></div>
+<p>i ≥ 24.75 / (0.879 × 0.9) = <b>31.3</b> &nbsp;และ&nbsp; i ≤ 5000 / 95.5 = <b>52.4</b> → <b>เลือกอัตราทดช่วง 32–52 : 1</b></p>
+
+<h3>ขั้นที่ 6: ตรวจสอบเกียร์ที่เลือก</h3>
+<div class="f">T<sub>out</sub> = T<sub>motor</sub> · i · η &nbsp;&nbsp;|&nbsp;&nbsp; v = (n<sub>motor</sub> / i) · 2π r / 60</div>
+<table>
+  <tr><th>อัตราทด</th><th>แรงบิดที่ล้อ (N·m)</th><th>ความเร็ว (km/h)</th><th>แรงบิด ≥ 24.75</th><th>ความเร็ว ≥ 3.6</th></tr>
+  <tr><td>30 : 1 (เอกสาร)</td><td class="n">23.73</td><td class="n">6.28</td><td class="bad">ไม่ผ่าน (−4.1%)</td><td class="ok">ผ่าน</td></tr>
+  <tr><td>36 : 1</td><td class="n">28.48</td><td class="n">5.24</td><td class="ok">ผ่าน</td><td class="ok">ผ่าน</td></tr>
+  <tr><td>50 : 1</td><td class="n">39.56</td><td class="n">3.77</td><td class="ok">ผ่าน</td><td class="ok">ผ่าน</td></tr>
+  <tr><td>60 : 1</td><td class="n">47.47</td><td class="n">3.14</td><td class="ok">ผ่าน</td><td class="bad">ไม่ผ่าน</td></tr>
+</table>
+<div class="note"><b>ข้อสังเกตเทียบกับสไลด์:</b> สไลด์ได้แรงบิด 26.37 N·m (ไม่คิดประสิทธิภาพเกียร์) และความเร็ว 3.14 km/h แต่สูตร v = (5000/30) × π × 0.2 × 60/1000 ให้ <b>6.28 km/h</b> ค่า 3.14 จะได้เมื่อใช้ π·r แทน π·D ควรตรวจสอบกับวิทยากร ส่วน T<sub>max</sub> = 27.40 N·m ในสไลด์ ต่างจาก 24.75 N·m ตามสมมติฐาน (การคิด payload, cos θ, จำนวนมอเตอร์)</div>
+
+<h2 class="pb">3. กรณีสายพาน, Flipper และแบตเตอรี่</h2>
+<h3>3.1 แรงต้านการเลี้ยวของสายพาน (Skid-steer)</h3>
+<p>สายพานเลี้ยวโดยให้สองข้างวิ่งเร็วไม่เท่ากัน ทำให้สายพานไถลด้านข้าง เกิดโมเมนต์ต้านการเลี้ยว (แบบจำลองอย่างง่าย):</p>
+<div class="f">M<sub>r</sub> = μ<sub>t</sub> · W · L / 4 &nbsp;&nbsp;→&nbsp;&nbsp; F<sub>turn</sub> = M<sub>r</sub> / B = μ<sub>t</sub> · W · L / (4B)</div>
+<p>L = ความยาวสายพานที่สัมผัสพื้น, B = ระยะห่างกึ่งกลางสายพานซ้าย–ขวา, μ<sub>t</sub> ≈ 0.5<br>
+ตัวอย่าง (L = 0.6, B = 0.34): F<sub>turn</sub> = 0.5 × 609.8 × 0.6 / (4 × 0.34) = <b>134.5 N</b> → F<sub>total</sub> = 464.6 N → ต่อมอเตอร์ 34.8 N·m → อัตราทดแคบลงเหลือ <b>45–52 : 1</b></p>
+<div class="note">ข้อสรุป: L/B ยิ่งมาก ยิ่งเลี้ยวยาก การออกแบบสายพานจึงมักให้ L/B ≈ 1.0–1.8</div>
+
+<h3>3.2 แรงบิดแขน Flipper</h3>
+<div class="f">T<sub>flipper</sub> = m · g · d · SF</div>
+<p>d = ระยะแนวราบจากจุดหมุน Flipper ถึงจุดศูนย์ถ่วง ตัวอย่าง (สมมติ) m = 20 kg, d = 0.25 m: T = 20 × 9.81 × 0.25 × 1.5 = <b>73.6 N·m</b> → ใช้เกียร์ทดสูงหรือ worm gear ที่ล็อกตัวเองได้</p>
+
+<h3>3.3 ขนาดแบตเตอรี่ (ประมาณ)</h3>
+<div class="f">P<sub>avg</sub> = P<sub>ทางราบ</sub> × duty + P<sub>อุปกรณ์</sub> &nbsp;&nbsp;|&nbsp;&nbsp; E = P<sub>avg</sub> × t / DoD &nbsp;&nbsp;|&nbsp;&nbsp; Ah = E / V</div>
+<p>P<sub>ทางราบ</sub> = (127.5 + 21.7) × 1 = 149.2 W → × 0.4 + 40 W = 99.7 W → E = 99.7 × 2 / 0.8 = <b>249 Wh</b> → ที่ 24 V = <b>10.4 Ah</b></p>
+
+<h3>3.4 ความสามารถข้ามขั้น (ใช้ในแบบจำลอง)</h3>
+<table>
+  <tr><th>ระบบ</th><th>ความสูงขั้นที่ข้ามได้ (ประมาณ)</th><th>r = 0.1 m</th></tr>
+  <tr><td>ล้อ</td><td>≈ 0.9 · r</td><td class="n">9 ซม.</td></tr>
+  <tr><td>สายพาน (Flipper ราบ)</td><td>≈ r</td><td class="n">10 ซม.</td></tr>
+  <tr><td>สายพาน (Flipper ยก φ)</td><td>≈ r + L<sub>f</sub> · sin φ (ไม่เกิน r + 0.8 L<sub>f</sub>)</td><td class="n">φ = 45° → 32 ซม.*</td></tr>
+</table>
+<p class="sub">* จำกัดสูงสุดที่ r + 0.8·L<sub>f</sub> = 34 ซม. (L<sub>f</sub> = 306 มม. ตามเอกสาร)</p>
+
+<h2 class="pb">4. การติดตั้งและเปิดโปรแกรม</h2>
+<table>
+  <tr><th>ไฟล์</th><th>หน้าที่</th></tr>
+  <tr><td><code>drive_calc.py</code></td><td>ฟังก์ชันคำนวณทั้งหมด + โปรแกรมบรรทัดคำสั่ง</td></tr>
+  <tr><td><code>drive_gui.py</code></td><td>หน้าต่างคำนวณแบบกรอกค่า พร้อมกราฟ</td></tr>
+  <tr><td><code>drive_sim3d.py</code></td><td>แบบจำลอง 3 มิติ ระบบขับ 6 แบบ สถานการณ์ 11 แบบ ขับด้วย WASD และทดสอบอัตโนมัติ</td></tr>
+  <tr><td><code>test_drive.py</code></td><td>ทดสอบความถูกต้องของโปรแกรมอัตโนมัติ (41 รายการ)</td></tr>
+  <tr><td><code>phone_joy.py</code></td><td>จอยมือถือผ่าน Wi-Fi / USB</td></tr>
+  <tr><td><code>README.md</code></td><td>เอกสารโครงการ (Markdown)</td></tr>
+  <tr><td><code>run_gui.bat</code></td><td>ดับเบิลคลิกเพื่อเปิด GUI</td></tr>
+</table>
+<p><b>ความต้องการ:</b> Python 3.8 ขึ้นไป (มี Tkinter ในตัว) ไม่ต้องติดตั้งไลบรารีเพิ่ม</p>
+<p><b>วิธีเปิด (เลือกอย่างใดอย่างหนึ่ง):</b></p>
+<ol>
+  <li>ดับเบิลคลิกไอคอนบนเดสก์ท็อป <b>"คำนวณระบบขับเคลื่อนหุ่นยนต์"</b> หรือ <b>"จำลอง 3D หุ่นยนต์"</b></li>
+  <li>ดับเบิลคลิก <code>run_gui.bat</code> ในโฟลเดอร์โปรแกรม</li>
+  <li>พิมพ์คำสั่ง: <code>python drive_gui.py</code> หรือ <code>python drive_sim3d.py</code></li>
+</ol>
+
+<h2>5. โปรแกรมคำนวณแบบบรรทัดคำสั่ง</h2>
+<pre>python drive_calc.py                          # โจทย์ในเอกสาร
+python drive_calc.py --gear 36                # ตรวจสอบอัตราทด 36:1
+python drive_calc.py --slope 31 --payload 20  # เปลี่ยนข้อกำหนด
+python drive_calc.py --drive track            # สายพาน
+python drive_calc.py --help                   # ดูตัวเลือกทั้งหมด</pre>
+<table>
+  <tr><th>ตัวเลือก</th><th>ความหมาย</th><th>ค่าเริ่มต้น</th></tr>
+  <tr><td><code>--mass / --payload</code></td><td>มวลหุ่นยนต์ / น้ำหนักบรรทุก (kg)</td><td>35 / 30</td></tr>
+  <tr><td><code>--radius</code></td><td>รัศมีล้อหรือ sprocket (m)</td><td>0.1</td></tr>
+  <tr><td><code>--slope / --crr</code></td><td>ทางชัน (องศา) / สปส.แรงต้านการหมุน</td><td>17 / 0.2</td></tr>
+  <tr><td><code>--velocity / --accel-time</code></td><td>ความเร็ว (m/s) / เวลาเร่ง (s)</td><td>1.0 / 3</td></tr>
+  <tr><td><code>--sf / --motors</code></td><td>Safety Factor / จำนวนมอเตอร์ขับ</td><td>1.5 / 2</td></tr>
+  <tr><td><code>--drive</code></td><td>wheel หรือ track</td><td>wheel</td></tr>
+  <tr><td><code>--track-length / --track-width / --mu-turn</code></td><td>L, B, μ<sub>t</sub> ของสายพาน</td><td>0.6 / 0.34 / 0.5</td></tr>
+  <tr><td><code>--gear / --gear-eff</code></td><td>อัตราทดที่ตรวจสอบ / ประสิทธิภาพเกียร์</td><td>30 / 0.9</td></tr>
+  <tr><td><code>--motor-rpm / --motor-torque / --motor-maxpower</code></td><td>ข้อมูลมอเตอร์</td><td>5000 / 0.879 / 460</td></tr>
+  <tr><td><code>--flipper-mass / --flipper-cg / --hours</code></td><td>Flipper และเวลาใช้งาน</td><td>20 / 0.25 / 2</td></tr>
+</table>
+<p>ผลลัพธ์แสดง 7 ส่วน: แรงต้าน, แรงบิดและรอบ, ช่วงอัตราทด, ตรวจสอบเกียร์ที่เลือก, ตารางเปรียบเทียบอัตราทด, Flipper, แบตเตอรี่</p>
+
+<h2 class="pb">6. โปรแกรม GUI (drive_gui.py)</h2>
+<div class="two">
+<div>
+<h3>ฝั่งซ้าย: กรอกข้อมูล</h3>
+<ul>
+  <li>เลือก <b>ล้อ / สายพาน</b></li>
+  <li>กรอกค่าใน 4 กลุ่ม: ข้อกำหนดหุ่นยนต์, สายพาน, มอเตอร์และเกียร์, Flipper และแบตเตอรี่</li>
+  <li>ผลคำนวณใหม่ <b>ทันที</b> ที่แก้ค่า</li>
+  <li>ปุ่ม <b>รีเซ็ตเป็นโจทย์ในเอกสาร</b></li>
+  <li>ปุ่ม <b>ใช้อัตราทดที่แนะนำ</b> (ค่าต่ำสุดที่ผ่านแรงบิด)</li>
+  <li>ปุ่ม <b>▶ เปิดแบบจำลอง 3D</b> ส่งค่าปัจจุบันไปยังแบบจำลอง</li>
+</ul>
+</div>
+<div>
+<h3>ฝั่งขวา: ผลลัพธ์</h3>
+<ul>
+  <li><b>การ์ด 4 ใบ</b>: แรงบิด, ความเร็ว, กำลัง, ช่วงอัตราทด (<span class="ok">เขียว = ผ่าน</span>, <span class="bad">แดง = ไม่ผ่าน</span>)</li>
+  <li><b>กราฟแรงบิด–อัตราทด</b> และ <b>ความเร็ว–อัตราทด</b>: เส้นประแดง = ค่าที่ต้องการ, จุดส้ม = เกียร์ที่เลือก, <b>พื้นเขียว = ช่วงที่ผ่านทั้งสองเงื่อนไข</b></li>
+  <li><b>ช่องรายละเอียด</b>: แรงต้านแต่ละชนิด, ตารางอัตราทด, Flipper, แบตเตอรี่</li>
+</ul>
+</div>
+</div>
+<h3>แบบฝึกการใช้งาน</h3>
+<ol>
+  <li>เปิดโปรแกรม จะเห็นเกียร์ 30:1 การ์ดแรงบิดเป็นสีแดง (−4.1%)</li>
+  <li>กด <b>ใช้อัตราทดที่แนะนำ</b> → อัตราทดเป็น 32:1 การ์ดทั้งหมดเป็นสีเขียว</li>
+  <li>เลือก <b>สายพาน</b> → พื้นเขียวในกราฟแคบลงเพราะมีแรงต้านการเลี้ยว</li>
+  <li>ปรับทางชันเป็น 31° → ดูว่ามอเตอร์ 150 W ยังพอหรือไม่</li>
+</ol>
+
+<h2>7. แบบจำลอง 3 มิติและระบบควบคุม (drive_sim3d.py)</h2>
+<p>เลือก <b>ระบบขับเคลื่อน 6 แบบ</b> และ <b>สถานการณ์ 11 แบบ</b> จากเมนูด้านขวา แล้วกด <b>✔ ตกลง</b> เพื่อเปลี่ยน
+(ก่อนกดจะมีข้อความสีส้มเตือน · กด <b>ยกเลิก</b> เพื่อคืนค่าเดิม) หลังกดตกลงบังคับด้วย WASD ได้ทันที ไม่ต้องคลิกภาพ
+ฟิสิกส์คำนวณ 120 ครั้ง/วินาที จากมอเตอร์ เกียร์ และมวลที่กรอกใน GUI</p>
+<h3>ระบบขับเคลื่อน</h3>
+<table>
+  <tr><th>ระบบ</th><th>ลักษณะ</th><th>ปีนขั้น</th><th>ข้ามช่อง</th><th>หมายเหตุ</th></tr>
+  <tr><td>Differential 2 ล้อ + ล้อพยุง</td><td>2 ล้อขับ + caster</td><td>0.6 r</td><td>1.2 r</td><td>น้ำหนักบนล้อขับ 80%</td></tr>
+  <tr><td>Skid-steer 4WD</td><td>4 ล้อ เลี้ยวด้วยการไถล</td><td>0.9 r</td><td>1.6 r</td><td>มีแรงต้านการเลี้ยว</td></tr>
+  <tr><td>Ackermann</td><td>เลี้ยวด้วยล้อหน้า</td><td>0.9 r</td><td>1.6 r</td><td>ขับล้อหลัง หมุนรอบตัวไม่ได้</td></tr>
+  <tr><td>Mecanum</td><td>เคลื่อนที่ทุกทิศ</td><td>0.35 r</td><td>0.8 r</td><td>ยึดเกาะ ×0.5, Crr ×1.5</td></tr>
+  <tr><td>สายพาน</td><td>สายพาน 2 ข้าง</td><td>r</td><td>0.45 L</td><td>แรงต้านการเลี้ยวเต็ม</td></tr>
+  <tr><td>สายพาน + Flipper</td><td>แบบ D-EMPIR</td><td>r + L<sub>f</sub>·sin φ</td><td>0.45(L + 2L<sub>f</sub>cos φ)</td><td>ปรับมุม Flipper ได้</td></tr>
+</table>
+<h3>สถานการณ์จำลอง</h3>
+<table>
+  <tr><th>สถานการณ์</th><th>รายละเอียด</th></tr>
+  <tr><td>สนามรวม (ขับอิสระ)</td><td>ทางลาด + ขั้น (ปรับได้) + บันได 3 เลน</td></tr>
+  <tr><td>ทางลาด (ตามหน้าหลัก)</td><td>มุมและ Crr จาก GUI เริ่มจากหยุดนิ่งที่ตีนลาด</td></tr>
+  <tr><td>ไต่ลาดหลายระดับ</td><td>คอนกรีต ยาว 3 ม. มุม 10/20/30/35/40°</td></tr>
+  <tr><td>ขั้นต่างระดับ</td><td>5–30 ซม. ทีละ 5 ซม.</td></tr>
+  <tr><td>บันได</td><td>4 ขั้น ลูกตั้ง 17 ซม. ขึ้น–ลง</td></tr>
+  <tr><td>ข้ามช่องว่าง</td><td>คูลึก 40 ซม. กว้าง 10–50 ซม.</td></tr>
+  <tr><td>ช่องแคบ</td><td>กว้าง 80/60/50/40 ซม.</td></tr>
+  <tr><td>พื้นผิว 7 แบบ</td><td>คอนกรีต หญ้าสั้น หญ้าสูง ลูกรัง หินเกล็ด ทราย โคลน</td></tr>
+  <tr><td>สลาลอม</td><td>กรวย 5 อัน ห่าง 2 ม.</td></tr>
+  <tr><td>หมุนรอบตัว 360°</td><td>พื้นที่โล่ง</td></tr>
+  <tr><td>ภารกิจ EOD</td><td>สลาลอมบนหญ้า → ลาด 15° ขึ้นแท่น → ทราย → ช่องแคบ 70 ซม. → หยุดหน้าวัตถุ ≤ 0.8 ม.</td></tr>
+</table>
+<h3>การควบคุม (ใช้ได้ทั้งแป้นไทยและอังกฤษ)</h3>
+<table>
+  <tr><th>ปุ่ม</th><th>ทั่วไป</th><th>Mecanum</th><th>Ackermann</th><th>สายพาน + Flipper</th></tr>
+  <tr><td><kbd>W</kbd>/<kbd>S</kbd></td><td colspan="4">เดินหน้า / ถอยหลัง</td></tr>
+  <tr><td><kbd>A</kbd>/<kbd>D</kbd></td><td>เลี้ยว (กดอย่างเดียว = หมุนรอบตัว)</td><td>สไลด์ข้าง</td><td>หักพวงมาลัย</td><td>เลี้ยว</td></tr>
+  <tr><td><kbd>Q</kbd>/<kbd>E</kbd></td><td>—</td><td>หมุนตัว</td><td>—</td><td>Flipper ขึ้น / ลง</td></tr>
+  <tr><td><kbd>Space</kbd>/<kbd>R</kbd></td><td colspan="4">หยุด / รีเซ็ต · เมาส์ลาก = หมุนกล้อง · ล้อเมาส์ = ซูม</td></tr>
+</table>
+<div class="note">ถ้ากดแล้วหุ่นยนต์ไม่ขยับ ให้คลิกที่ภาพ 3D หนึ่งครั้งเพื่อให้หน้าต่างรับคีย์บอร์ด</div>
+<h3>หน้าจอแบบจำลอง</h3>
+<ul>
+  <li><b>ภาพ 3D (ซ้าย)</b> มุมล่างซ้ายมีแถบสถานะ แสดงความเร็ว มุมเอียง แรงบิด (% nominal) แบตเตอรี่ และพื้นผิวตลอดเวลา</li>
+  <li><b>แผงขวาด้านบน</b> เมนูเลือกระบบขับเคลื่อนและสถานการณ์ ปุ่มทดสอบ และบรรทัดสถานะ</li>
+  <li><b>แผงขวาแบ่ง 3 แท็บ</b>
+    <ul>
+      <li><b>ควบคุม</b> ปุ่มลูกศร คำอธิบายปุ่มของระบบที่เลือก แถบปรับความเร็ว มุม Flipper ความสูงขั้น กล้องติดตาม รีเซ็ต และโหลดค่าหน้าหลัก</li>
+      <li><b>ค่าที่วัดได้</b> ความเร็วซ้าย/ขวา/ข้าง พื้นผิว (Crr, μ) กำลังไฟฟ้า ความร้อนมอเตอร์ ความสามารถปีนขั้น/ข้ามช่อง ขนาดตัว และแถบแรงบิดมอเตอร์</li>
+      <li><b>ผลทดสอบ</b> บันทึกผลทดสอบทั้งหมด เลื่อนดูย้อนหลังได้ โปรแกรมสลับมาแท็บนี้เองเมื่อเริ่มทดสอบ</li>
+    </ul>
+  </li>
+  <li>หน้าต่างปรับขนาดให้พอดีจออัตโนมัติ (รองรับจอขยาย 125–150%) และย่อขยายเองได้</li>
+</ul>
+<h3>มุมมองกล้องและ FOV</h3>
+<table>
+  <tr><th>มุมมอง (กด <kbd>V</kbd>)</th><th>การใช้งาน</th></tr>
+  <tr><td>ติดตาม (บุคคลที่ 3)</td><td>ลากเมาส์ = หมุนรอบหุ่นยนต์ · ล้อเมาส์ = ซูม</td></tr>
+  <tr><td>กล้องบนหุ่นยนต์ (FPV)</td><td>มองจากกล้องบนเสาเหมือนจอผู้ควบคุม · <kbd>J</kbd>/<kbd>L</kbd> = หันซ้าย/ขวา · <kbd>I</kbd>/<kbd>K</kbd> = เงย/ก้ม (กดค้าง จำกัด ±30°) · ลากเมาส์ได้เช่นกัน · ล้อเมาส์ = FOV · <kbd>R</kbd> = รีเซ็ต</td></tr>
+  <tr><td>มุมสูง</td><td>มองลงจากด้านบน หัวหุ่นยนต์ชี้ขึ้นจอ</td></tr>
+</table>
+<p>แถบ <b>มุมกล้อง FOV 30–120°</b>: ค่าน้อย = ซูมเข้า ค่ามาก = มุมกว้าง · บนจอยมือถือมีปุ่ม 📷 มุมมอง</p>
+<h3>ปุ่มทดสอบ</h3>
+<ul>
+  <li><b>▶ ทดสอบอัตโนมัติ</b> หุ่นยนต์ขับเองตามเส้นทาง แล้วรายงานผล เวลา ระยะ ความเร็วเฉลี่ย พลังงาน แรงบิดสูงสุด % ลื่นไถล จำนวนครั้งที่ชน และผลแยกแต่ละช่วง</li>
+  <li><b>⚖ เทียบทุกระบบขับ</b> รันสถานการณ์เดียวกันกับทั้ง 6 ระบบ แล้วแสดงตารางเปรียบเทียบ</li>
+  <li>ไม่ผ่านเมื่อ ติดสิ่งกีดขวางเกิน 2 s · ไม่เคลื่อนที่เกิน 5 ซม. ใน 3 s (บอกสาเหตุ: ลื่นไถล/แรงบิดไม่พอ) · เกินเวลา · แบตเตอรี่หมด</li>
+</ul>
+<h3>ใช้มือถือเป็นจอย (Wi-Fi / USB)</h3>
+<ol>
+  <li>แท็บ <b>ควบคุม</b> → กด <b>เปิดจอยมือถือ</b> โปรแกรมจะแสดงลิงก์และรหัส 4 หลัก</li>
+  <li>ให้มือถือกับคอมอยู่เครือข่ายเดียวกัน: คอมต่อ <b>Hotspot ของมือถือ</b> (ลิงก์ Wi-Fi) หรือเสียบสายแล้วเปิด <b>USB tethering</b> (ลิงก์ USB)</li>
+  <li>เปิดลิงก์ใน Chrome บนมือถือ แล้วกด ⋮ → <b>เพิ่มลงในหน้าจอหลัก</b> เพื่อติดตั้งเป็นแอป "จอยหุ่นยนต์" (เปิดเต็มจอ)</li>
+</ol>
+<table>
+  <tr><th>บนมือถือ</th><th>การทำงาน</th></tr>
+  <tr><td>จอยซ้าย</td><td>ขึ้น/ลง = เดินหน้า/ถอย · ซ้าย/ขวา = เลี้ยว (Mecanum = สไลด์ข้าง)</td></tr>
+  <tr><td>⟲ / ⟳ · Flipper ขึ้น/ลง</td><td>แสดงเฉพาะระบบที่ใช้ได้ (Mecanum / สายพาน+Flipper)</td></tr>
+  <tr><td>■ หยุด · ↺ รีเซ็ต · ความไวจอย · ⛶ เต็มจอ</td><td>หยุดทันที · กลับจุดเริ่ม · จำกัดความเร็ว 20–100% · เต็มจอแนวนอน</td></tr>
+</table>
+<div class="note">ปลอดภัย: ต้องมีรหัส · หลุดสัญญาณเกิน 0.4 วินาที หุ่นยนต์หยุดเอง · ถ้า Windows ถามเรื่อง Firewall ให้กด อนุญาต (Allow)</div>
+<h3>ผลเปรียบเทียบ (ค่าโจทย์ในเอกสาร)</h3>
+<table>
+  <tr><th>สถานการณ์</th><th>Diff</th><th>Skid 4WD</th><th>Ackermann</th><th>Mecanum</th><th>สายพาน</th><th>สายพาน+Flipper</th></tr>
+  <tr><td>ไต่ลาด (คอนกรีต)</td><td>30°</td><td>35°</td><td>20°</td><td>20°</td><td>35°</td><td>35°</td></tr>
+  <tr><td>ขั้นต่างระดับ</td><td>5 ซม.</td><td>5 ซม.</td><td>5 ซม.</td><td>—</td><td>10 ซม.</td><td class="ok">30 ซม.</td></tr>
+  <tr><td>บันได</td><td class="bad">✘</td><td class="bad">✘</td><td class="bad">✘</td><td class="bad">✘</td><td class="bad">✘</td><td class="ok">✔</td></tr>
+  <tr><td>ข้ามช่องว่าง</td><td>10 ซม.</td><td>10 ซม.</td><td>10 ซม.</td><td>—</td><td>20 ซม.</td><td class="ok">50 ซม.</td></tr>
+  <tr><td>ช่องแคบ (แคบสุด)</td><td>50 ซม.</td><td>50 ซม.</td><td>50 ซม.</td><td>50 ซม.</td><td>50 ซม.</td><td>60 ซม.</td></tr>
+  <tr><td>พื้นผิว (ติดที่)</td><td>ทราย</td><td>โคลน</td><td>ทราย</td><td>หินเกล็ด</td><td class="ok">ผ่านหมด</td><td class="ok">ผ่านหมด</td></tr>
+  <tr><td>หมุนรอบตัว</td><td class="ok">✔</td><td class="ok">✔</td><td class="bad">✘</td><td class="ok">✔</td><td class="ok">✔</td><td class="ok">✔</td></tr>
+  <tr><td>ภารกิจ EOD</td><td class="ok">✔</td><td class="ok">✔</td><td class="bad">✘ ทราย</td><td class="bad">✘ ทราย</td><td class="ok">✔</td><td class="ok">✔</td></tr>
+</table>
+<p class="sub">มุมไต่สูงสุดสอดคล้องกับทฤษฎี θ<sub>max</sub> = atan(μ<sub>eff</sub> − C<sub>rr</sub>) และผลสอดคล้องกับผลทดสอบจริงของ สทป.</p>
+
+<h2 class="pb">8. การทดสอบอัตโนมัติและข้อจำกัด</h2>
+<pre>python test_drive.py</pre>
+<p>ตรวจ 41 รายการ: ผลคำนวณเทียบกับการคำนวณด้วยมือ (แรงต้าน 330.1 N, แรงบิด 24.75 N·m, รอบ 95.5 rpm, ช่วงอัตราทด 31.3–52.4, ความเร็ว 6.28 km/h), สถานการณ์จำลอง 7 กรณี, การหมุนรอบตัว, แบตเตอรี่ และการเปิดหน้าต่าง GUI + 3D โดยไม่มี error · ผลลัพธ์ปัจจุบัน: <span class="ok">ผ่าน 41/41</span></p>
+<p>ถ้ามีรายการไม่ผ่าน โปรแกรมจะแสดง ✘ พร้อมข้อความสาเหตุ เช่น <code>ได้ 23.7 คาดว่า 24.75</code> ใช้ตรวจหลังแก้ไขโค้ดทุกครั้ง</p>
+
+<h3>ข้อจำกัดที่ควรทราบ</h3>
+<ul>
+  <li>เป็น <b>แบบจำลองเชิงแนวคิด</b> สำหรับการเรียนรู้และประเมินเบื้องต้น ไม่ใช่การวิเคราะห์ multibody dynamics</li>
+  <li>การข้ามขั้นใช้เกณฑ์ความสูงแบบเรขาคณิต ไม่ได้คำนวณแรงบิดที่ต้องใช้ปีนขั้นและการพลิกคว่ำ</li>
+  <li>แรงต้านการเลี้ยวของสายพานใช้แบบจำลอง μ·W·L/4 ซึ่งให้ค่าประมาณ ค่าจริงขึ้นกับพื้นผิวและแรงดึงสายพาน</li>
+  <li>ค่าสมมติ: η<sub>gear</sub> = 0.9, μ<sub>t</sub> = 0.5, ข้อมูล Flipper, duty 40%, อุปกรณ์ 40 W ควรแทนด้วยค่าจริงของระบบที่ออกแบบ</li>
+  <li>ผลที่ได้ควรยืนยันด้วย CAD/CAE (FEA) และการทดสอบภาคสนามตามมาตรฐาน TOP 2-2-540 / ASTM ตามที่กล่าวในหลักสูตร</li>
+</ul>
+
+</body>
+</html>

@@ -1,0 +1,3 @@
+__pycache__/
+*.pyc
+.drive_sim_phone.json
