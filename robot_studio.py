@@ -72,6 +72,12 @@ def page_armdesign(shell, state):
     return ArmDesignApp(state)
 
 
+@page("linkdesign", "📶 ออกแบบลิงก์วิทยุ", G_DESIGN)
+def page_linkdesign(shell, state):
+    from link_design_gui import LinkDesignApp
+    return LinkDesignApp(state)
+
+
 @page("math", "🧮 คณิตศาสตร์หุ่นยนต์", G_DESIGN)
 def page_math(shell, state):
     from robot_math import MathApp
@@ -350,7 +356,7 @@ i18n.add({
     "ออกแบบ": "Design", "ขับทดสอบ": "Drive test", "ระบบย่อย": "Subsystems", "ภารกิจ": "Missions",
     "📐 คำนวณและเปรียบเทียบ": "📐 Calculate & compare", "🧮 คณิตศาสตร์หุ่นยนต์": "🧮 Robot math",
     "🚗 ขับหุ่นยนต์ 3D": "🚗 Drive robot 3D", "🕹 ฝึกบินโดรน (UAV)": "🕹 Fly drone (UAV)",
-    "🚁 ออกแบบโดรน": "🚁 Drone design", "🏗 ออกแบบแขนและโครง": "🏗 Arm & chassis design", "📊 ผลการฝึก": "📊 Training results",
+    "🚁 ออกแบบโดรน": "🚁 Drone design", "🏗 ออกแบบแขนและโครง": "🏗 Arm & chassis design", "📶 ออกแบบลิงก์วิทยุ": "📶 Radio link design", "📊 ผลการฝึก": "📊 Training results",
     "🔋 พลังงานและแบตเตอรี่": "🔋 Power and battery", "📡 ระบบสื่อสารไร้สาย": "📡 Wireless link",
     "🦾 แขนกล EOD": "🦾 EOD arm", "🧯 ขั้นตอนจุดยิง (ฝึก)": "🧯 Firing procedure (training)",
     "🏁 ภารกิจสนาม EOD": "🏁 EOD field mission", "เปิดหน้าไม่ได้": "Could not open the page",

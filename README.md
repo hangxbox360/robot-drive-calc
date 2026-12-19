@@ -58,6 +58,16 @@ page, and two colour modes (**day** for sunlight, **night** for dark rooms). Tex
 | Subsystems | Power and battery · Wireless link (path-loss models, Fresnel, noise, fading, waveform, BER) · EOD arm (9 levels + random) |
 | Missions | Firing procedure (training) · EOD field mission (14 levels + random) · Training results |
 
+**Radio link design** (`link_design.py`, `link_design_gui.py`): gives the maximum range of the control and video links and says which one limits it.
+
+![Radio link design](docs/img/studio_link.png)
+
+- Receiver sensitivity (kTB + noise figure + required SNR), shadowing margin for a chosen reliability, fading margin
+- Losses: free space, ground and earth curvature (ITU-R P.526), terrain type, forest (Weissberger), walls, rain (ITU-R P.838), a ridge on the path (knife edge)
+- Path profile with the Fresnel zone, coverage map (Jakes), and a ranked list of what extends the range most
+- Warns when EIRP is above the Thai limit (NBTC notice No. 2, Royal Gazette 28 April 2023: 433 MHz 10 mW, 920–925 MHz 500 mW, 2.4 GHz 100 mW, 5.8 GHz 1 W)
+- Planning estimate only: terrain values are typical, so walk-test the real link before use
+
 **Arm & chassis design** (`arm_design.py`, `arm_design_gui.py`, `frame_fem.py`, `mini_lab.py`):
 - 3D frame finite-element model of the arm and chassis together, coloured by von Mises stress, strain, % of yield or displacement
 - centre of gravity, tip-over margin, wheel loads and maximum payload, for this pose and for a full turn of the base
@@ -80,9 +90,11 @@ The frame model leaves out welds, bolts, holes, fatigue and buckling. Check a re
 | `design_compare.py`, `compare_view.py`, `model_view.py` | Drive comparison tables, table view, 3D model of the design |
 | `drone_design.py`, `drone_design_gui.py`, `drone_levels.py` | Drone sizing, its window, flight levels and autopilot |
 | `frame_fem.py`, `arm_design.py`, `arm_design_gui.py`, `mini_lab.py` | 3D frame FEM, arm and chassis design, its window, command window |
+| `link_design.py`, `link_design_gui.py`, `comm_range.py` | Radio link design and maximum range |
+| `design_form.py` | Input form shared by the arm and radio design pages |
 | `comm_signal.py` | Radio models and signal waveform simulation |
 | `mission_levels.py`, `arm_levels.py`, `training_log.py` | Training levels and saved results (`~/.drive_sim_training.json`) |
-| `test_studio.py` | 22 tests for the files above |
+| `test_studio.py` | 25 tests for the files above |
 
 ---
 
@@ -104,7 +116,7 @@ The frame model leaves out welds, bolts, holes, fatigue and buckling. Check a re
 | `arm_sim.py` | EOD manipulator 3D: FK, IK, payload vs reach, pick-and-place with the gamepad |
 | `firing_sim.py` | Firing-circuit **safety-procedure** trainer: key → ARM → FIRE, interlocks, two-person rule (pp. 78–82) |
 | `mission_sim.py` | Timed, scored field mission that combines all of the above (course days 24–25) |
-| `test_drive.py` | Automated test suite (107 tests; includes `test_sims.py` and `test_studio.py`) |
+| `test_drive.py` | Automated test suite (110 tests; includes `test_sims.py` and `test_studio.py`) |
 | `test_sims.py` | Tests for the five course simulators and the real-pad trigger fix (24 tests, can run on its own) |
 | `run_gui.bat`, `run_math.bat`, `run_drone.bat`, `run_power.bat`, `run_comm.bat`, `run_arm.bat`, `run_firing.bat`, `run_mission.bat` | Double-click launchers (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
@@ -505,7 +517,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-107 tests (61 for the earlier programs + 24 in `test_sims.py` + 22 in `test_studio.py`):
+110 tests (61 for the earlier programs + 24 in `test_sims.py` + 25 in `test_studio.py`):
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height
@@ -561,7 +573,7 @@ python test_drive.py
   - every simulator: every menu opens, Options/Share and the D-pad work, side-panel text wraps, Xbox names, English has no Thai; the watermark check stops all six new files
   - real PS4 pad: right after plugging in, Windows reports the L2/R2 axes at 0.5; this must not count as pressed
 
-Latest results: **107/107 passed** (2026-12-19, `python test_drive.py`).
+Latest results: **110/110 passed** (2026-12-19, `python test_drive.py`).
 Run them after every code change.
 
 ## 9. Code structure

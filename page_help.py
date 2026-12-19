@@ -40,6 +40,13 @@ HELP = {
         ("แท็บทรงตัว: จุดศูนย์ถ่วงต้องอยู่ในกรอบเขียว", "Balance tab: the centre of gravity must stay in the green box"),
         ("ก่อนสร้างใช้งาน ต้องตรวจด้วย FEA ละเอียดและทดสอบโหลดจริง",
          "Before building, check with detailed FEA and a real load test")),
+    "linkdesign": (
+        ("ออกแบบลิงก์วิทยุ", "Radio link design"),
+        ("กรอกกำลังส่ง เสาอากาศ และความสูงเสาของทั้งสองฝั่ง", "Enter power, antennas and heights for both ends"),
+        ("เลือกย่านและชนิดสัญญาณของขาควบคุมกับขาภาพ", "Choose the band and signal type for control and for video"),
+        ("อ่านระยะสูงสุดและขาที่จำกัดระยะ", "Read the maximum range and which direction limits it"),
+        ("ดูแท่งด้านขวาว่าปรับอะไรแล้วไปได้ไกลขึ้นมากสุด", "The bars on the right show which change extends the range most"),
+        ("เดินวัดสัญญาณจริงก่อนใช้งาน และตั้ง Fail-safe เสมอ", "Walk-test the real signal before use and always set a fail-safe")),
     "math": (
         ("คณิตศาสตร์หุ่นยนต์", "Robot math"),
         ("เลือกเมนูทางซ้าย", "Choose a menu on the left"),

@@ -6,12 +6,12 @@ arm_design_gui.py — หน้าออกแบบแขนกลและโ�
 """
 import math
 import tkinter as tk
-from dataclasses import asdict, replace
+from dataclasses import replace
 from tkinter import ttk
 
-import appbase
 import arm_design as ad
 import compare_view
+import design_form
 import i18n
 import mini_lab
 import watermark
@@ -793,14 +793,15 @@ class ModelTab(ttk.Frame):
             f"Max payload {r['limit']:.1f} kg\nLimited by {tr(r['by'])}"))
 
 
-class ArmDesignApp(appbase.AppWindow):
+class ArmDesignApp(design_form.DesignForm):
+    MOD = ad
+
     def __init__(self, state=None):
         super().__init__()
         st = state or {}
         self.title(f"ออกแบบแขนกลและโครงหุ่นยนต์   {WM}")
         self.geometry("1400x780")
-        self.vars, self._last, self._cache, self._job = {}, ad.ArmDesign(), None, None
-        self._build_fields(st.get("fields") or asdict(ad.ArmDesign()))
+        self.init_form(st.get("fields"), ad.ArmDesign())
         self.tabs = ttk.Notebook(self)
         self.tabs.pack(side="left", fill="both", expand=True, padx=(0, 6), pady=6)
         self.model = ModelTab(self.tabs, self)
@@ -821,77 +822,15 @@ class ArmDesignApp(appbase.AppWindow):
         self.tabs.select(st.get("tab", 0))
         self.recalc()
 
-    def _build_fields(self, values):
-        side = ttk.Frame(self)
-        side.pack(side="left", fill="y", padx=6, pady=6)
-        book = self.field_book = ttk.Notebook(side)
-        book.pack(fill="both", expand=True)
-        for group, fields in ad.GROUPS:
-            box = ttk.Frame(book, padding=6)
-            book.add(box, text=group)
-            for i, (key, label, lo, hi, step, choices) in enumerate(fields):
-                ttk.Label(box, text=label).grid(row=i, column=0, sticky="w", pady=3)
-                var = self.vars[key] = tk.StringVar(value=f"{values[key]:g}")
-                if choices:
-                    w = ttk.Combobox(box, state="readonly", width=12, values=[tr(c) for c in choices])
-                    w.current(int(values[key]))
-                    w.bind("<<ComboboxSelected>>", lambda e, w=w, v=var: (v.set(str(w.current())), self.schedule()))
-                    var.trace_add("write", lambda *_a, w=w, v=var: v.get().isdigit() and w.current(int(v.get())))
-                else:
-                    w = ttk.Spinbox(box, textvariable=var, from_=lo, to=hi, increment=step, width=8, command=self.schedule)
-                    w.bind("<KeyRelease>", lambda e: self.schedule())
-                w.grid(row=i, column=1, sticky="e", padx=(8, 0))
-        self.note = ttk.Label(side, foreground=RED, wraplength=280)
-        self.note.pack(fill="x")
-        ttk.Label(side, text=watermark.TEXT, foreground=GREY).pack(anchor="w")
-
-    # ------------------------------------------------------------ ข้อมูล
-    def design(self):
-        """แบบจากช่องกรอก (กรอกไม่ครบ/ไม่ใช่ตัวเลข = ใช้แบบล่าสุดที่ถูกต้อง)"""
-        try:
-            self._last = ad.make_design({k: v.get() for k, v in self.vars.items()})
-            self.note.config(text="")
-        except ValueError:
-            self.note.config(text="กรอกเป็นตัวเลขเท่านั้น")
-        return self._last
-
-    def analysis(self):
-        """ผลวิเคราะห์ของแบบปัจจุบัน (คำนวณใหม่เฉพาะเมื่อแบบเปลี่ยน)"""
-        d = self.design()
-        if self._cache is None or self._cache.d != d:
-            self._cache = ad.Analysis(d)
-        return self._cache
-
-    def current(self):
-        d = self.design()
-        return d, asdict(d)
-
-    def apply_row(self, values):
-        for k, v in values.items():
-            self.vars[k].set(f"{v:g}")
-        self.recalc()
-
-    def schedule(self):
-        """รวมการเปลี่ยนค่าถี่ ๆ (ลากแถบเลื่อน/พิมพ์) เป็นการคำนวณครั้งเดียว"""
-        if self._job is None:
-            self._job = self.after(25, self.recalc)
-
-    def recalc(self):
-        if self._job is not None:
-            self.after_cancel(self._job)
-            self._job = None
-        self.refresh_tab()
+    def solve(self, d):
+        return ad.Analysis(d)
 
     def refresh_tab(self):
         w = self.views[self.tabs.index("current")][0]
         if w is not self.out:
             w.refresh()
             return
-        self.out.config(state="normal")
-        self.out.delete("1.0", "end")
-        for text, tag in result_lines(self.analysis()):
-            self.out.insert("end", tr(text) + "\n", tag)
-        self.out.config(state="disabled")
+        self.show_text(self.out, result_lines(self.analysis()))
 
     def export_state(self):
         return {"fields": self.current()[1], "saved": self.compare.saved, "tab": self.tabs.index("current")}

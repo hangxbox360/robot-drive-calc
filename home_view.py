@@ -35,9 +35,9 @@ COLUMNS = (
         ("armdesign", "🏗 แขนกลและโครง", "ความเค้น จุดเสี่ยงหัก จุดศูนย์ถ่วง การคว่ำ"),
         ("dronedesign", "🚁 โดรน", "แรงยก เวลาบิน ของบรรทุก แล้วบินทดสอบ"),
         ("power", "🔋 พลังงาน", "งบพลังงาน ขนาดแบตเตอรี่ และ BMS"),
-        ("comm", "📡 การสื่อสาร", "ระยะสัญญาณ สิ่งกีดขวาง และรูปคลื่น"))),
+        ("linkdesign", "📶 ลิงก์วิทยุ", "ระยะสูงสุด พื้นที่ครอบคลุม และตัวจำกัดระยะ"))),
 )
-MORE = (("math", "🧮 คณิตศาสตร์หุ่นยนต์"), ("training", "📊 ผลการฝึกทั้งหมด"))
+MORE = (("comm", "📡 เรียนรู้ระบบสื่อสาร"), ("math", "🧮 คณิตศาสตร์หุ่นยนต์"), ("training", "📊 ผลการฝึกทั้งหมด"))
 TRACKS = (("mission", "ภารกิจสนาม", mission_levels), ("drone", "โดรน", drone_levels), ("arm", "แขนกล", arm_levels))
 
 
@@ -151,7 +151,7 @@ i18n.add({
     "หน้าแรก": "Home", "วันนี้จะทำอะไร": "What do you need to do?", "ฝึกปฏิบัติ": "Train", "ภารกิจสนาม": "Field mission",
     "แขนกล": "Arm", "โดรน": "Drone", "🕹 บินโดรน": "🕹 Fly the drone", "🧯 ขั้นตอนจุดยิง": "🧯 Firing procedure",
     "🚗 ขับหุ่นยนต์": "🚗 Drive the robot", "📐 ระบบขับเคลื่อน": "📐 Drive system", "🏗 แขนกลและโครง": "🏗 Arm and chassis",
-    "🚁 โดรน": "🚁 Drone", "🔋 พลังงาน": "🔋 Power", "📡 การสื่อสาร": "📡 Radio link",
+    "🚁 โดรน": "🚁 Drone", "🔋 พลังงาน": "🔋 Power", "📶 ลิงก์วิทยุ": "📶 Radio link", "📡 เรียนรู้ระบบสื่อสาร": "📡 Learn about radio links",
     "📊 ผลการฝึกทั้งหมด": "📊 All training results",
     "ขับเข้า ตรวจ คีบ ทำลาย และกลับออกมา": "Drive in, inspect, grip, dispose and drive back out",
     "ฝึกบังคับ ลาดตระเวน และลงจอด": "Practise control, survey flights and landing",
@@ -162,7 +162,7 @@ i18n.add({
     "ความเค้น จุดเสี่ยงหัก จุดศูนย์ถ่วง การคว่ำ": "Stress, weak points, centre of gravity, tip-over",
     "แรงยก เวลาบิน ของบรรทุก แล้วบินทดสอบ": "Thrust, flight time, payload, then a test flight",
     "งบพลังงาน ขนาดแบตเตอรี่ และ BMS": "Power budget, battery size and BMS",
-    "ระยะสัญญาณ สิ่งกีดขวาง และรูปคลื่น": "Signal range, obstacles and waveforms",
+    "ระยะสูงสุด พื้นที่ครอบคลุม และตัวจำกัดระยะ": "Maximum range, coverage and what limits it",
     "✔ ผ่านครบทุกด่าน — ฝึกแบบสุ่ม": "✔ All levels passed — train on random ones",
 })
 i18n.install()

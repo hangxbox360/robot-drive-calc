@@ -311,7 +311,7 @@ class SimApp(appbase.AppWindow):
         self.lst = tk.Listbox(mf, height=min(9, len(self.MENUS)), activestyle="none", exportselection=False,
                               font=FONT, relief="flat", highlightthickness=0, selectbackground=BLUE)
         for m in self.MENUS:
-            self.lst.insert("end", tr(f"{m.label}") + (f"  ·  {tr('หน้า')} {tr(m.page)}" if m.page else ""))
+            self.lst.insert("end", tr(f"{m.label}") + (f"  ·  {L('หน้า', 'p.')} {tr(m.page)}" if m.page else ""))
         self.lst.pack(fill="x")
         self.lst.bind("<<ListboxSelect>>", self._on_list)
 

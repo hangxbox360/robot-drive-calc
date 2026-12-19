@@ -691,8 +691,9 @@ class CommApp(sc.SimApp):
     MENUS = MENUS
 
     def __init__(self, state=None):
-        import comm_signal                       # โหลดตรงนี้ เพราะ comm_signal ใช้สูตรจากไฟล์นี้
-        self.MENUS = MENUS + comm_signal.MENUS
+        import comm_range                        # โหลดตรงนี้ เพราะสองไฟล์นี้ใช้สูตรจากไฟล์นี้
+        import comm_signal
+        self.MENUS = comm_range.MENUS + MENUS + comm_signal.MENUS
         super().__init__(state)
 
     def recalc(self):

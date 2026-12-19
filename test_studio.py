@@ -554,6 +554,110 @@ def register(test):
             else:
                 raise AssertionError(f"ต้องแจ้งข้อผิดพลาด: {bad[:30]}")
 
+    # ------------------------------------------------------------ ออกแบบลิงก์วิทยุ
+    @test("ลิงก์วิทยุ: ความไว/ขอบฟ้า/เผื่อเงาตรงค่าคำนวณมือ · พื้นดิน P.526 ตรงสูตรสองเส้นทาง · Jakes ตรงการรวมเชิงตัวเลข")
+    def _():
+        import link_design as ld
+        ts.close(ld.sensitivity(20, 5, 6), -174 + 73.0103 + 11, 1e-3)                # Wi-Fi 20 MHz ≈ −90 dBm
+        ts.close(ld.sensitivity(0.125, -12.5, 6), -129.53, 0.01)                     # LoRa SF9 125 kHz
+        ts.close(ld.horizon_m(10, 2) / 1000, 4.1231 * (math.sqrt(10) + math.sqrt(2)), 0.01)
+        ts.close(ld.margin_for(95, 8.0), 13.16, 0.01)
+        ts.close(ld.margin_for(50, 8.0), 0, 1e-9)
+        ts.close(ld.forest_db(50, 2437), 1.33 * 2.437 ** 0.284 * 50 ** 0.588, 1e-9)
+        assert abs(ld.forest_db(13.99, 900) - ld.forest_db(14, 900)) < 0.2, "สูตรป่าสองช่วงต้องต่อกัน"
+        assert ld.rain_db(1000, 5800, 100) < 1 and ld.rain_db(1000, 433, 100) == 0
+        for f, h1, h2, dist in ((433.9, 2, 0.8, 200), (922.5, 2, 0.8, 1000), (2437, 2, 0.8, 1000), (5800, 2, 0.8, 1000),
+                                (922.5, 10, 1.5, 3000), (433.9, 10, 1.5, 1000)):
+            plane = 40 * math.log10(dist) - 20 * math.log10(h1 * h2)
+            ts.close(ld.fspl_db(dist, f) + ld.ground_db(dist, f, h1, h2), plane, 0.5)
+        assert ld.ground_db(100, 5800, 10, 10) == 0, "ใกล้และเสาสูง = พื้นดินไม่มีผล"
+        far = [ld.ground_db(x, 922.5, 2, 0.8) for x in (20000, 30000)]
+        assert far[1] - far[0] > 2 * 20 * math.log10(1.5), "เลยขอบฟ้าต้องลดเร็วกว่าสองเส้นทาง"
+        ts.close(ld.ridge_db(1000, 2437, 5, 5, 5 - 500 * 500 / 1.7e7, 500), 6.03, 0.05)     # ยอดแตะเส้นสายตาพอดี ≈ 6 dB
+        for ch in ({}, {"area": 0, "rel": 75.0}, {"area": 2, "rel": 95.0}):
+            leg = ld.Leg(ld.replace(ld.LinkDesign(), **ch), "v")
+            r = leg.max_range()
+            ts.close(leg.chance(r), leg.d.rel / 100, 1e-4)
+            n = 400
+            num = sum(2 * (i + 0.5) / n ** 2 * leg.chance(r * (i + 0.5) / n) for i in range(n))
+            ts.close(ld.area_coverage(leg, r), num, 0.02)
+
+    @test("ลิงก์วิทยุ: ระยะสูงสุดเป็นจุดตัดจริง · ปรับดีขึ้น = ไกลขึ้น · หลังเนินหลุด · ช่องกว้างเกินย่านไม่ผ่าน · ตารางถูกต้อง")
+    def _():
+        import link_design as ld
+        base = ld.LinkDesign()
+        rng = random.Random(3)
+        for _i in range(150):
+            d = ld.make_design({k: rng.choice((lo, hi, rng.uniform(lo, hi))) for k, _l, lo, hi, _s, _c in ld.FIELDS})
+            p = ld.Plan(d)
+            for leg, r in zip(p.legs, p.ranges):
+                if 1 < r < ld.D_MAX:
+                    assert leg.margin(r * 0.9999) >= -1e-6 and leg.margin(r + max(0.01, r * 1e-4)) < 0.01, (d, r)
+            assert p.range == min(p.ranges) and p.ok == (not p.why)
+        r0 = ld.plan(base).range
+        for better in ({"p_ocu": 30.0, "p_rob": 30.0}, {"g_ocu": 11.0}, {"h_ocu": 6.0}, {"h_rob": 2.0}, {"rise": 0.0}, {"rel": 70.0}, {"area": 0}):
+            assert ld.plan(ld.replace(base, **better)).range > r0 * 1.02, better
+        for worse in ({"forest": 50.0}, {"walls": 1}, {"nf": 10.0}, {"fade": 15.0}, {"area": 2}):
+            assert ld.plan(ld.replace(base, **worse)).range < r0, worse
+        hill = ld.plan(ld.replace(base, ridge_h=30.0, ridge_d=100.0))
+        assert 100 <= hill.range < 110, "หลังเนินสูงสัญญาณต้องหลุด"
+        wide = ld.plan(ld.replace(base, band_v=0))
+        assert not wide.ok and wide.ranges[1] == 0 and "กว้างกว่าย่าน" in wide.why[0]
+        assert not ld.plan(ld.replace(base, svc_v=0)).ok, "LoRa ส่งภาพไม่ได้"
+        assert ld.plan(base).with_repeater() > r0
+        got = [r for _n, r, _over in ld.improvements(base)]
+        assert got == sorted(got, reverse=True) and got[0] > r0
+        assert not ld.plan(base).over, "ค่าเริ่มต้นต้องไม่เกินเพดาน EIRP"
+        loud = ld.plan(ld.replace(base, band_v=2))
+        ts.close(loud.legs[1].over, 8.5, 1e-9)                                       # 28.5 dBm เทียบเพดาน 20 dBm (100 mW)
+        assert not loud.legal().over and loud.legal().range < loud.range
+        rel = [m for _r, m in ld.reliability_ranges(base)]
+        assert rel == sorted(rel, reverse=True)
+        for key, (_n, _h, fn) in ld.TABLES.items():
+            rows = fn(base)
+            assert sum(r["best"] for r in rows) == (1 if any(r["ok"] for r in rows) else 0), key
+            assert all(r["ok"] for r in rows if r["best"]) and any("ปัจจุบัน" in r["name"] for r in rows), key
+
+    @test("หน้าลิงก์วิทยุ + เมนูระยะสูงสุด: ทุกแท็บวาดได้แม้ค่าสุดขั้ว · กรอกผิดไม่ล้ม · English ไม่เหลือภาษาไทย")
+    def _():
+        import comm_sim
+        import link_design as ld
+        import link_design_gui as lg
+        errors, left, rng = [], set(), random.Random(8)
+        i18n.set_lang("en")
+        try:
+            app = lg.LinkDesignApp()
+            app.report_callback_exception = lambda *e: errors.append(repr(e[1]))
+            try:
+                for n in range(24):
+                    if n > 3:
+                        for key, _l, lo, hi, _s, ch in ld.FIELDS:
+                            app.vars[key].set(str(rng.randint(lo, hi)) if ch else f"{rng.choice((lo, hi, rng.uniform(lo, hi))):.3f}")
+                    app.tabs.select(n % 4)
+                    app.recalc()
+                    app.update()
+                    left |= {t.strip()[:80] for t in texts_of(app) if TH.search(t) and t != i18n.toggle_label()}
+                last = app.design()
+                app.vars["p_ocu"].set("nan")
+                assert app.design() == last and app.note.cget("text")
+            finally:
+                app.destroy()
+            sim = comm_sim.CommApp()
+            try:
+                sim.select("range")
+                for i in range(len(ld.SERVICES)):
+                    for b in range(len(ld.BANDS)):
+                        sim.set_value("svc", i)
+                        sim.set_value("band", b)
+                        sim.update()
+                left |= {t.strip()[:80] for t in texts_of(sim) if TH.search(t) and t != i18n.toggle_label()}
+            finally:
+                sim.destroy()
+        finally:
+            i18n.set_lang("th")
+        assert not errors, errors[:3]
+        assert not left, "English ยังเหลือภาษาไทย: " + " | ".join(sorted(left)[:8])
+
     # ------------------------------------------------------------ ธีม / หน้าแรก / คู่มือ
     @test("ธีม: ตัวหนังสือทุกชุดสีต่างจากพื้นอย่างน้อย 4.5:1 ทั้งกลางวันและกลางคืน · แปลงสีแล้วไม่จม")
     def _():
@@ -685,7 +789,8 @@ def register(test):
         for m in ("appbase", "robot_studio", "design_compare", "compare_view", "model_view", "drone_design",
                   "drone_design_gui", "drone_levels", "mission_levels", "arm_levels", "comm_signal", "training_log",
                   "frame_fem", "arm_design", "arm_design_gui", "mini_lab",
-                  "theme", "home_view", "page_help"):
+                  "theme", "home_view", "page_help",
+                  "link_design", "link_design_gui", "comm_range", "design_form"):
             with open(os.path.join(here, m + ".py"), encoding="utf-8") as f:
                 assert 'watermark.require("ffc4630ae4941800cd845021")' in f.read(), m
 
