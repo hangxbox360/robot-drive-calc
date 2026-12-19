@@ -8,11 +8,15 @@ import math
 import tkinter as tk
 from tkinter import ttk
 
+import appbase
 import i18n
 import watermark
 WM = watermark.require("ffc4630ae4941800cd845021")
 from drive_calc import (Requirement, Motor, Flipper, forces, wheel_requirements,
                         gear_range, check_gear, validate, flipper_torque, battery)
+from compare_view import CompareTab
+from design_compare import Design
+from model_view import ModelTab
 
 i18n.install()
 FONT = ("Leelawadee UI", 10)
@@ -53,10 +57,12 @@ FIELDS = {
 }
 
 
-class App(tk.Tk):
+class App(appbase.AppWindow):
     def __init__(self, state=None):
-        super().__init__()
-        self.restart = None              # ตั้งค่าเมื่อสลับภาษา: (ค่าที่กรอก, สถานะแบบจำลอง)
+        super().__init__()               # self.restart ตั้งเมื่อสลับภาษา: ค่าที่กรอก + สถานะแบบจำลอง
+        state = state or {}
+        self.on_open_sim = None          # โปรแกรมรวมตั้งค่า: เปิดหน้าแบบจำลองแทนการเปิดหน้าต่างใหม่
+        self.params = None
         self.title(f"คำนวณระบบขับเคลื่อนหุ่นยนต์ — Drive System Calculator   {WM}")
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         self.geometry(f"{min(1280, sw - 20)}x{min(800, sh - 90)}+5+5")
@@ -67,29 +73,30 @@ class App(tk.Tk):
 
         self.vars = {}
         self.drive = tk.StringVar(value="wheel")
+        self.dtype = None                # ระบบขับที่เลือกจากตารางเปรียบเทียบ (None = ค่าเริ่มต้นของล้อ/สายพาน)
         self._build_inputs()
-        self._build_outputs()
+        self._build_outputs(state.get("saved"))
         if state:
-            self.drive.set(state["drive"])
-            for k, val in state["vars"].items():
-                if k in self.vars:
-                    self.vars[k][0].set(val)
+            self.set_fields(state["vars"], state["dtype"])
         self.after(50, self.recalc)
-        if state and state.get("sim") is not None:
+        if state.get("sim") is not None:
             self.after(300, lambda: self.open_sim(state["sim"]))
+
+    def export_state(self):
+        return {"dtype": self.design_dtype(), "vars": self.field_values(), "saved": self.compare.saved}
 
     def toggle_lang(self):
         """สลับ ไทย/English: เก็บค่าที่กรอกและแบบจำลองที่เปิดอยู่ แล้วสร้างหน้าต่างใหม่"""
-        from drive_sim3d import Sim3D
         sim_state = None
-        for w in self.winfo_children():
-            if isinstance(w, Sim3D):
-                sim_state = w.export_state()
-                w._close(relaunch=True)
-        self.restart = {"drive": self.drive.get(), "vars": {k: v.get() for k, (v, _) in self.vars.items()},
-                        "sim": sim_state}
-        i18n.set_lang("th" if i18n.get_lang() == "en" else "en")
-        self.destroy()
+        if not self.embedded:
+            from drive_sim3d import Sim3D
+            for w in self.winfo_children():
+                if isinstance(w, Sim3D):
+                    sim_state = w.export_state()
+                    w._close(relaunch=True)
+        super().toggle_lang()
+        if self.restart:
+            self.restart["sim"] = sim_state
 
     # ------------------------------------------------------------ inputs
     def _build_inputs(self):
@@ -101,7 +108,7 @@ class App(tk.Tk):
         ttk.Button(df, text=i18n.toggle_label(), command=self.toggle_lang).pack(side="right")
         for val, txt in (("wheel", "ล้อ (Wheel)"), ("track", "สายพาน (Track)")):
             ttk.Radiobutton(df, text=txt, value=val, variable=self.drive,
-                            command=self.recalc).pack(side="left", padx=6)
+                            command=self._drive_changed).pack(side="left", padx=6)
 
         for group, items in FIELDS.items():
             lf = ttk.LabelFrame(left, text=group, padding=(6, 3))
@@ -125,7 +132,53 @@ class App(tk.Tk):
         ttk.Button(left, text="▶ เปิดแบบจำลอง 3D (ทดสอบขับ)",
                    command=self.open_sim).pack(fill="x", pady=(0, 4))
 
+    # ------------------------------------------------------------ แบบปัจจุบัน
+    def _drive_changed(self):
+        self.dtype = None
+        self.recalc()
+
+    def design_dtype(self):
+        """ระบบขับ 1 ใน 6 แบบ (drive_sim3d.DRIVES)"""
+        return self.dtype or ("hybrid" if self.drive.get() == "track" else "skid4")
+
+    def design(self):
+        r, mot, gear, eta = self.params
+        return Design(r, mot, gear, eta, self.design_dtype())
+
+    def field_values(self):
+        return {k: v.get() for k, (v, _d) in self.vars.items()}
+
+    def set_fields(self, values, dtype=None):
+        """ใส่ค่าหลายช่องพร้อมกัน แล้วคำนวณครั้งเดียว"""
+        if dtype:
+            self.dtype = dtype
+            self.drive.set("track" if dtype in ("track", "hybrid") else "wheel")
+        self._hold = True
+        try:
+            for k, val in values.items():
+                if k in self.vars:
+                    self.vars[k][0].set(f"{val:g}" if isinstance(val, float) else str(val))
+        finally:
+            self._hold = False
+        self.recalc()
+
+    def apply_row(self, fields):
+        """ใช้แถวที่เลือกจากตารางเปรียบเทียบ"""
+        self.set_fields(fields, fields.get("dtype"))
+
+    def current(self):
+        """(Design, ค่าที่กรอก) ของแบบปัจจุบัน สำหรับบันทึกไว้เทียบ"""
+        return self.design(), {**self.field_values(), "dtype": self.design_dtype()}
+
+    def refresh_tab(self, _e=None):
+        """คำนวณเฉพาะแท็บที่เปิดอยู่"""
+        if self.params:
+            tab = self.tabs.nametowidget(self.tabs.select())
+            if tab in (self.compare, self.model):
+                tab.refresh()
+
     def reset(self):
+        self.dtype = None
         self.drive.set("wheel")
         for v, default in self.vars.values():
             v.set(str(default))
@@ -135,16 +188,20 @@ class App(tk.Tk):
             self.vars["gear"][0].set(str(self.recommended))
 
     def open_sim(self, state=None):
+        if not self.params:
+            return
+        if self.on_open_sim:
+            self.on_open_sim()
+            return
         from drive_sim3d import Sim3D
-        if getattr(self, "params", None):
-            Sim3D(self, lambda: self.params, state)
+        Sim3D(self, lambda: self.params, state or {"dtype": self.design_dtype()})
 
     def get(self, key):
         v, _ = self.vars[key]
         return float(v.get())
 
     # ------------------------------------------------------------ outputs
-    def _build_outputs(self):
+    def _build_outputs(self, saved=None):
         right = ttk.Frame(self, padding=8)
         right.pack(side="left", fill="both", expand=True)
 
@@ -162,8 +219,15 @@ class App(tk.Tk):
             sub.pack(anchor="w")
             self.cards[key] = (val, sub)
 
-        mid = ttk.Frame(right)
-        mid.pack(fill="both", expand=True, pady=8)
+        self.tabs = ttk.Notebook(right)
+        self.tabs.pack(fill="both", expand=True, pady=8)
+        mid = ttk.Frame(self.tabs, padding=6)
+        self.compare = CompareTab(self.tabs, self.current, self.apply_row, saved)
+        self.model = ModelTab(self.tabs, self.design, self.open_sim)
+        self.tabs.add(mid, text="📈 ผลคำนวณ")
+        self.tabs.add(self.compare, text="📊 ตารางเปรียบเทียบ")
+        self.tabs.add(self.model, text="🧊 โมเดลหลังออกแบบ")
+        self.tabs.bind("<<NotebookTabChanged>>", self.refresh_tab)
 
         self.canvas = tk.Canvas(mid, bg="white", highlightthickness=1,
                                 highlightbackground="#d0d7de")
@@ -188,6 +252,8 @@ class App(tk.Tk):
 
     # ------------------------------------------------------------ compute
     def recalc(self):
+        if getattr(self, "_hold", False):
+            return
         try:
             r = Requirement(
                 robot_mass=self.get("mass"), payload=self.get("payload"),
@@ -234,6 +300,7 @@ class App(tk.Tk):
         self._write_details(r, f, req, mot, fl, i_min, i_max)
         self._draw_chart(r, req, mot, eta, gear, i_min, i_max)
         watermark.stamp(self.canvas, self.canvas.winfo_width(), self.canvas.winfo_height(), top=True)
+        self.refresh_tab()
 
     def _write_details(self, r, f, req, mot, fl, i_min, i_max):
         t = self.text
@@ -334,6 +401,12 @@ class App(tk.Tk):
               max(need_v * 3, 1))
         cv.create_text(ml + pw / 2, H - 10, text="อัตราทดเกียร์ (i : 1)   "
                        "■ พื้นเขียว = ช่วงที่ผ่านทั้งแรงบิดและความเร็ว", fill=GREY)
+
+
+i18n.add({
+    "📈 ผลคำนวณ": "📈 Results", "📊 ตารางเปรียบเทียบ": "📊 Comparison table",
+    "🧊 โมเดลหลังออกแบบ": "🧊 Designed model",
+})
 
 
 def main():

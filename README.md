@@ -29,6 +29,47 @@ in the calculator or simulator. The PDF guide is in Thai.
 
 ---
 
+## Robot Studio: one program for everything (`robot_studio.py`)
+
+```bash
+python robot_studio.py      # or double-click run_studio.bat
+```
+
+Made for EOD personnel to **train** and to **design their own robots and drones**. All the simulators open as
+pages of one window, with one language switch. Each page is one function in `robot_studio.py`.
+
+![Arm stress model](docs/img/studio_arm_stress.png)
+
+| Group | Pages |
+|---|---|
+| Design | Drive calculator + comparison tables + 3D model of the design · Drone design · **Arm & chassis design** · Robot math |
+| Drive test | Drive robot 3D · Fly drone (free flight + 14 levels + random) |
+| Subsystems | Power and battery · Wireless link (path-loss models, Fresnel, noise, fading, waveform, BER) · EOD arm (9 levels + random) |
+| Missions | Firing procedure (training) · EOD field mission (14 levels + random) · Training results |
+
+**Arm & chassis design** (`arm_design.py`, `arm_design_gui.py`, `frame_fem.py`, `mini_lab.py`):
+- 3D frame finite-element model of the arm and chassis together, coloured by von Mises stress, strain, % of yield or displacement
+- centre of gravity, tip-over margin, wheel loads and maximum payload, for this pose and for a full turn of the base
+- moment, shear, stress, deflection and joint-torque graphs
+- comparison tables for material, tube size, arm length, base size and pose, with CSV export
+- a small MATLAB-style Command Window: matrices, ranges, `plot`, and functions on the current design such as `stress(m)`, `sf(m)`, `tip(yaw)`
+
+![Balance and centre of gravity](docs/img/studio_arm_balance.png)
+
+The frame model leaves out welds, bolts, holes, fatigue and buckling. Check a real design with detailed FEA and a load test.
+
+| File | Purpose |
+|---|---|
+| `robot_studio.py`, `appbase.py`, `run_studio.bat` | Main window, pages and launcher |
+| `design_compare.py`, `compare_view.py`, `model_view.py` | Drive comparison tables, table view, 3D model of the design |
+| `drone_design.py`, `drone_design_gui.py`, `drone_levels.py` | Drone sizing, its window, flight levels and autopilot |
+| `frame_fem.py`, `arm_design.py`, `arm_design_gui.py`, `mini_lab.py` | 3D frame FEM, arm and chassis design, its window, command window |
+| `comm_signal.py` | Radio models and signal waveform simulation |
+| `mission_levels.py`, `arm_levels.py`, `training_log.py` | Training levels and saved results (`~/.drive_sim_training.json`) |
+| `test_studio.py` | 19 tests for the files above |
+
+---
+
 ## 1. Files
 
 | File | Purpose |
@@ -38,9 +79,20 @@ in the calculator or simulator. The PDF guide is in Thai.
 | `drive_sim3d.py` | 3D simulator: 6 drive types, 11 scenarios, WASD driving, automated test runs |
 | `phone_joy.py` | Phone-joystick web server (Wi-Fi / USB tethering) |
 | `i18n.py`, `i18n_en.py` | Thai / English language switch and the English translations |
-| `test_drive.py` | Automated test suite (46 tests) |
-| `run_gui.bat` | Double-click launcher for the GUI (Windows) |
+| `robot_math.py` | Robot-math calculator for the RCV slides with a 3D matrix view |
+| `gamepad.py` | Gamepad reader (PS4 / PS5 / Xbox) with no extra libraries |
+| `drone_sim.py` | Drone 3D flight simulator (Mode 2 sticks, P/S/A modes, RTH) |
+| `sim_common.py` | Shared window for the five course simulators: menus (`@menu`), inputs, gamepad + keyboard, 3D helpers, charts |
+| `power_sim.py` | Power budget and LFP battery simulator (course slides pp. 42–45) |
+| `comm_sim.py` | Wireless-link simulator: FSPL, antennas, RSSI/SNR, repeater, fail-safe, drive-away map (pp. 46–61) |
+| `arm_sim.py` | EOD manipulator 3D: FK, IK, payload vs reach, pick-and-place with the gamepad |
+| `firing_sim.py` | Firing-circuit **safety-procedure** trainer: key → ARM → FIRE, interlocks, two-person rule (pp. 78–82) |
+| `mission_sim.py` | Timed, scored field mission that combines all of the above (course days 24–25) |
+| `test_drive.py` | Automated test suite (104 tests; includes `test_sims.py` and `test_studio.py`) |
+| `test_sims.py` | Tests for the five course simulators and the real-pad trigger fix (24 tests, can run on its own) |
+| `run_gui.bat`, `run_math.bat`, `run_drone.bat`, `run_power.bat`, `run_comm.bat`, `run_arm.bat`, `run_firing.bat`, `run_mission.bat` | Double-click launchers (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
+| `คู่มือใช้งานจอยเกมและโดรน.pdf` | Thai guide to the gamepad, the EOD launcher and the drone simulator, with pad diagrams and screenshots (source: `docs/gamepad_drone_guide.html`, `docs/img/`) |
 | `README.th.md` | Thai version of this README |
 | `watermark.py` | Author watermark (Tanapat Wareechol) |
 | `LICENSE` | MIT License |
@@ -52,7 +104,16 @@ python drive_gui.py      # calculator GUI (opens the 3D simulator from a button)
 python drive_sim3d.py    # 3D simulator on its own
 python drive_sim3d.py --phone   # simulator with the phone joystick already on
 python drive_calc.py     # command-line report
+python robot_math.py     # robot-math calculator + 3D matrix view
+python drone_sim.py      # drone 3D flight simulator (gamepad or keyboard)
+python power_sim.py      # power budget + LFP battery + BMS   (python power_sim.py --check: slide numbers)
+python comm_sim.py       # wireless link: FSPL, RSSI/SNR, repeater, fail-safe
+python arm_sim.py        # EOD manipulator 3D: FK / IK / payload / pick and place
+python firing_sim.py     # firing safety-procedure trainer
+python mission_sim.py    # timed field mission
+python gamepad.py ps4    # show live gamepad buttons/axes (ps4 or xbox)
 python test_drive.py     # run all tests
+python test_sims.py      # run only the course-simulator tests
 ```
 
 **Language:** press **🌐 English** (or **🌐 ภาษาไทย**) in either window. The program reopens in the
@@ -273,6 +334,131 @@ phone; `&m=tank` in the link opens tank mode directly. Use one thumb per side; b
 - Windows may show a firewall prompt the first time. Allow it on the network you use.
 - Uses only the Python standard library (HTTP polling at 20 Hz).
 
+### 6.7 Robot math calculator with 3D matrix view (`robot_math.py`)
+
+An automatic calculator for the math slides of the RCV course (pages 71–99). Pick a topic, edit the
+inputs, and the step-by-step working, the matrices and a 3D view update immediately. Every topic opens
+with the slide's own example values (**↺ Slide example values** brings them back), and results that
+match the slide are marked **✔**.
+
+**Menus:** the 12 calculations are grouped into four menus, both in the menu bar at the top and in
+the list on the left: *Position and coordinates* (1–3), *Rotation and transforms* (4–8), *Wheel
+motion (kinematics)* (9–10) and *Motors and control* (11–12). Each menu item is one function,
+`calc_<key>(o, v)`, with its menu name, group, slide pages and input fields declared by
+`@menu(...)` directly above it. **{ } View this menu's function code** opens the source of the
+selected function, and the results panel names the function it ran (for example `calc_tf3d()`).
+To add a menu, write one new function with `@menu(...)` above it; nothing else needs changing.
+
+**Animation (▶ Play animation) in every menu:** most menus sweep their values from a start point to the
+values you entered, so the working, the matrices and the 3D view change frame by frame (for example
+θ from 0° up to 30°, or the robot sliding and turning from the origin). The fields you typed are not
+changed, and pausing shows your values again. Mecanum spins each wheel at its computed speed, PID
+draws its chart over time, and static/dynamic transform, differential odometry and the encoder keep
+their own animations. Each menu chooses what moves with one line, `o.animate(...)`, in its function.
+
+**Plays by itself on every new value:** whenever you type a value, click a field's arrows or press Enter,
+the view moves from the old value to the new one in about 1 second (working and matrices included) and
+stops at the new value. This works in every menu, without pressing ▶.
+
+| # | Menu | Slides |
+|---|---|---|
+| 1 | Pose (x, y, θ), degrees ↔ radians | 71 |
+| 2 | Translation vector t = P₂ − P₁ | 72 |
+| 3 | Position of a person the robot sees, P_W = T + P_R | 73 |
+| 4 | 2D rotation matrix | 74–75 |
+| 5 | 2D transformation matrix (3×3, rotate + translate) | 76 |
+| 6 | 3D TF2 chain map → base → camera → person (4×4) | 77–78 |
+| 7 | Euler angles, R = Rz·Ry·Rx, quaternion, q⁻¹, gimbal lock (set pitch = 90°) | 80–81 |
+| 8 | Static / dynamic transform (time slider + animation) | 82 |
+| 9 | Differential-drive forward/inverse kinematics + midpoint odometry, ICR | 86–87 |
+| 10 | Mecanum inverse/forward kinematics (4×3 matrix) | 88 |
+| 11 | Encoder pulses → rpm → rad/s (11 PPR × gear 35), spinning wheel | 93–95 |
+| 12 | PID speed loop (Kp, Ki, Kd) with speed/PWM charts and the slide's gain table | 96–99 |
+
+**Reading the 3D view:** the matrix cards at the top use the same colours as the frame axes:
+column 1 (red) = x axis, column 2 (green) = y axis, column 3 (blue) = z axis, last column
+(orange) = position. So you can see that the columns of a transformation matrix *are* the child
+frame's axes and origin. Drag to rotate, scroll to zoom, ↑/↓ to change topic.
+
+**Slide error found:** slide 78 gives the person's map position as (4.882, 3.250, 2.000), but
+multiplying the slide's own matrices gives **(4.992, 3.150, 2.000)** (3 + 0.866 × 2.3 = 4.992,
+2 + 0.5 × 2.3 = 3.150). The calculator shows the correct value and a warning.
+
+**PID model:** a first-order motor model (K = 0.1223 rad/s per PWM, τ = 0.10 s) with the
+slide's encoder quantization, fitted so it reproduces the slide results: Kp = 28 → 7.74 rad/s
+(error 2.26), Kp = 32 → oscillates, Kp = 26 / Ki = 12 / Kd = 0.2 → 9.92 rad/s.
+
+```bash
+python robot_math.py            # window (or desktop icon "คณิตศาสตร์หุ่นยนต์ 3D", or run_math.bat)
+python robot_math.py --check    # print every slide example with ✔/✘
+python robot_math.py --lang en  # English for this run
+```
+
+### 6.8 Gamepad and launcher on the EOD robot (`gamepad.py`)
+
+Plug in a PS4 / PS5 or Xbox gamepad (USB or Bluetooth) and open the **🎮 Gamepad** tab. Choose
+**Gamepad type**: Automatic, PS4 / PS5 or Xbox. The button names on screen follow your choice
+(PS4: L1 R1 L2 R2 △ □ Options · Xbox: LB RB LT RT Y X Start) and that pad type is looked for
+first. A PS4 pad behind DS4Windows (shown as Xbox) still works. The choice is saved in
+`~/.drive_sim_pad.json`. No extra library is needed (XInput and winmm from Windows).
+
+| Button (PS4 / Xbox) | Action |
+|---|---|
+| Hold L1 / LB | Drive forward. Release = stop |
+| Hold R1 / RB | Reverse. Release = stop |
+| ✕ / A | One speed level up (4 levels: 25 / 50 / 75 / 100 %). Not pressed = the level stays the same |
+| ○ / B | Stop now and go back to level 1 (the robot waits until L1/R1 are released before moving again) |
+| Left stick | Steer (Mecanum: strafe) |
+| Right stick | Turn the robot's camera ±30° (Mecanum: rotate) |
+| **Hold L2 / LT** | **Launcher mode**: the right stick aims the launcher (pan ±120°, elevation −10…45°), with a dashed aim line and impact marker |
+| R2 / RT | Fire, **only while L2 / LT is held**. Without it the shot is refused and a message says so |
+| D-pad up/down | Flipper |
+| △ / Y · □ / X · Options / Start | View · centre camera · reset (refills 10 rounds and resets the 3 targets) |
+
+Without a pad: hold **G** for launcher mode, **IJKL** to aim and **F** to fire. Check your pad with
+`python gamepad.py ps4` (or `xbox`), which prints every button and axis live.
+
+### 6.9 Drone 3D simulator (`drone_sim.py`)
+
+A separate flight simulator that uses the standard drone controls (**Mode 2**; Mode 1 can be chosen):
+
+| Input | Mode 2 |
+|---|---|
+| Left stick up/down · left/right | Throttle (climb / descend, altitude held when released) · yaw |
+| Right stick up/down · left/right | Pitch (forward / back) · roll (sideways) |
+| Arm | Both sticks down and inward, held (DJI "CSC"), or Options / Start |
+| △ / Y | Auto take-off to 1.2 m / auto landing |
+| ○ / B | Return to home (RTH): climbs to 15 m, flies home, lands and disarms |
+| □ / X · ✕ / A · D-pad | Flight mode P → S → A · view (chase / FPV / top) · camera tilt |
+
+Flight modes: **P** holds position when the sticks are released (6 m/s) · **S** sport (14 m/s) ·
+**A** attitude: no auto-brake, drifts with the wind. Moving a stick cancels take-off or RTH.
+At 20 % battery you get a warning. At 10 % the drone returns home by itself (the sticks cannot
+cancel it), and at 5 % it lands. The ceiling is 120 m. Flying into a building faster than 3 m/s,
+or landing harder than 3 m/s, is a crash. The course has 5 gates to fly through and 4 buildings.
+Keyboard: W/S throttle, A/D yaw, arrows pitch/roll, Enter arm, T take-off/land, H home, M mode,
+V view, PgUp/PgDn camera, R restart.
+
+### 6.10 Course simulators (`power_sim`, `comm_sim`, `arm_sim`, `firing_sim`, `mission_sim`)
+
+Five more programs follow the training course slides. They share one window layout (`sim_common.py`):
+the menu list, the inputs and the results are on the right, and the picture is on the left. Each menu is one
+function under `@menu(...)` with a docstring, and each calculation is its own function with no UI, so it can be
+tested and reused. A new value replays the animation. Live scenes are driven with the gamepad (PS4 / Xbox, the
+same type setting as the other programs) or the keyboard.
+
+Common buttons: **Options / Share** (PageDown / PageUp) = next / previous menu · **D-pad up/down** = pick an input ·
+**D-pad left/right** = change it. Keyboard stand-ins for pad buttons: Space ✕, B ○, Q □, E △, Z L1, C R1, F L2,
+G R2, WASD left stick, IJKL right stick.
+
+| Program | Menus | Live scene (gamepad) |
+|---|---|---|
+| `power_sim.py` (pp. 42–45) | battery chemistries · base power budget P = V×I×N (flags the IP Camera / Encoder rows that do not match the document) · arm power budget (763.3 W vs 736.3 W in the document) · duty cycle E = Σ P·t · LFP 8S1P pack: 2,688 Wh, 1.87 h at DoD 80 % / η 90 %, 2,881 Wh / 112.5 Ah for 2 h · discharge curve · link to `drive_calc.battery()` | **BMS 8S:** L1/R1 pick a cell, left stick sets its voltage, R2 = load current, right stick = heat; the contactor opens on OV/UV/OC/OT; △ balancing; ✕ re-close |
+| `comm_sim.py` (pp. 46–61) | FSPL · 2.4 vs 5.8 GHz (5 GHz loses ≈ 6.4 dB more) · antenna gain / beamwidth / polarization · link budget → RSSI → SNR (RSSI and noise-floor scales from p. 59–60) · packet loss / latency / throughput vs SNR · repeater | **Drive away from the OCU:** a map coloured by SNR with buildings and trees. Commands are sent 20×/s and lost by packet loss; no command for the timeout = **fail-safe stop**, and it drives again only when the signal is back **and** the stick is centred. △ 2.4/5.8 GHz · ✕ OCU antenna · □ place a repeater |
+| `arm_sim.py` | forward kinematics · inverse kinematics (cosine rule, elbow-up) · payload vs reach from joint torque τ = g Σ m·d | **Pick and place 3D:** D-pad left/right picks the camera: outside, gripper camera, mast camera or both. A position display (top + side view) shows the hand relative to the robot. △ cycles joint / end-effector (IK) / **Auto** mode; in Auto, L1/R1 pick a target, ✕ picks it up if it is within reach, ✕ again puts it in the container, and any stick or button stops. L1/R1 pick a joint, ✕ grip/release, ○ rest pose. Four objects; a load that is too heavy for the current reach stalls the motors. |
+| `firing_sim.py` (pp. 78–82) | safety principles and the block diagram from the slides | **Procedure drill**, at procedure level only (no real circuit design): □ self-test → safety officer confirms the area (O key / on-screen button, a different device from the operator) → aim → △ key switch → **L1 + R1 together** = ARM → **hold R2 1 s** = FIRE → back to SAFE → key off. Scenarios: person in the area, signal lost while armed (→ SAFE at once), ARM circuit shorted (self-test → lockout), robot still moving. Out-of-order steps do not fire and say why. Score out of 100. |
+| `mission_sim.py` (days 24–25) | rules and scoring | **Field mission:** drive in (EOD buttons from `drive_sim3d`: hold L1 forward, R1 reverse, ✕ speed level 1–4, ○ stop) → hold the PTZ camera (right stick) on each object for 1.5 s to find the suspicious one → stop within reach and △ grip (`arm_sim`) → place it at the disposal point → back off 3 m and do the firing procedure (`firing_sim`) → return to the start. The radio link uses `comm_sim` (buildings weaken it; after 2 s without signal the robot retraces its path) and the battery uses the `power_sim` pack. Timer, penalties (collision −20, fail-safe −10, grabbing before identifying −50) and a time bonus. |
+
 ## 7. Drive-type comparison
 
 Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1 m/s command):
@@ -303,7 +489,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-46 tests:
+104 tests (61 for the earlier programs + 24 in `test_sims.py` + 19 in `test_studio.py`):
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height
@@ -331,8 +517,36 @@ python test_drive.py
   - the author name is on every screen, the phone page, the CLI report and LICENSE
   - changing the name stops every program
 - **GUI (1):** opens the windows, cycles every drive type and scenario, runs auto test and compare without errors
+- **Gamepad + launcher (3):**
+  - hold L1 = forward, release = stop, hold R1 = reverse, ✕ raises the speed level 1→4 and stops at 4, the level stays when ✕ is not pressed, ○ stops at once and resets to level 1, the left stick steers
+  - no L2 = no firing; L2 + right stick aims (the camera stays put) within the limits; R2 fires; rounds land; a shot along the aim line hits the target; ammo runs out; reset refills; keyboard G + F
+  - PS4 / Xbox choice: on-screen button names follow it (LT/RT vs L2/R2), deadzone and trigger reading
+- **Drone (4):**
+  - arm, auto take-off to 1.2 m, P mode holds position and altitude, no disarming in the air, climb and yaw
+  - Mode 2 directions (pitch forward, roll right relative to the nose), S faster than P, A drifts
+  - RTH lands and disarms at home, 10 % battery forces RTH, a fast building hit crashes, gates count once
+  - pad: CSC arming, △ take-off, Mode 1 swaps the sticks, Xbox names, every view has the watermark, English has no Thai
+- **Robot math (8):**
+  - every slide example matches (translation, rotation, TF, TF2 chain, PID)
+  - kinematics, encoder and quaternion maths
+  - every menu opens, animations play, bad input is handled
+  - every menu has an animation, each frame really changes the result, and the last frame equals the entered values
+  - editing a value while the animation plays changes the animation to the new value at once
+  - entering a new value plays the change by itself in every menu and stops at the new value; unchanged or invalid input does not play
+  - English mode has no Thai left, and every menu name has a translation
+  - four menu groups; each menu is its own `calc_<key>` function with `@menu`; the menu bar, the group headers in the list and the code viewer work
 
-Current result: **46/46 passed**. Run it after every code change.
+- **Course simulators (24, `test_sims.py`):**
+  - power: slide numbers (2,688 Wh, 1.87 h, 2,881 Wh / 112.5 Ah, 763.3 W, mismatched rows), discharge curve, BMS OV/UV/OC/OT and balancing, the BMS scene with the pad
+  - comm: FSPL, 6.4 dB band gap, RSSI levels, path loss, obstacles, repeater, fail-safe stop and release, the drive-away scene (fail-safe, 5.8 GHz shorter range, repeater)
+  - arm: IK → FK round trip at every reachable point, joint limits, τ = m g d, payload falls with reach, pick-and-place scene (score, stall when too heavy, mode switch)
+  - firing: correct order scores 100, every out-of-order step is refused with a reason, two-person rule, signal loss / ARM timeout → SAFE, shorted circuit → lockout, L1 or R1 alone does not ARM
+  - mission: EOD driving buttons, collisions, battery drain, all 5 stages to the end with the score formula, fail-safe and retro-traverse, arm reach / weight checks
+  - every simulator: every menu opens, Options/Share and the D-pad work, side-panel text wraps, Xbox names, English has no Thai; the watermark check stops all six new files
+  - real PS4 pad: right after plugging in, Windows reports the L2/R2 axes at 0.5; this must not count as pressed
+
+Latest results: **104/104 passed** (2026-12-19, `python test_drive.py`).
+Run them after every code change.
 
 ## 9. Code structure
 
@@ -348,6 +562,13 @@ Current result: **46/46 passed**. Run it after every code change.
 | `Sim3D` | drive_sim3d.py | 3D window (Tkinter Canvas). `_draw_orient` draws the FPV heading panel. |
 | `PhoneServer` | phone_joy.py | Phone joystick HTTP server and page. `command()` returns the latest command dict (`mode`, `jx`, `jy`, `L`, `R`, `rot`, `flip`, `cx`, `cy`), or `None` after the dead-man timeout. |
 | `require`, `stamp`, `faint`, `HTML` | watermark.py | Author watermark: start-up check, canvas label, faint diagonal, phone-page overlay |
+| `@menu`, `calc_<key>`, `GROUPS`, `compute(key, v)` | robot_math.py | One function per robot-math menu · **add a menu here** |
+| `SimApp`, `@menu(MENUS, …)`, `Inp`, `View`, `Scene`, `Cam3D` | sim_common.py | Shared window of the course simulators. A menu returns a `View` (lines + `draw(cv, W, H, k)`) or a live `Scene` (`step(dt, ctl)`, `draw`, `lines`, `help`). **Add a menu with one function.** |
+| `pack`, `runtime_h`, `required`, `discharge`, `bms_check` | power_sim.py | Battery sizing and BMS logic |
+| `fspl_db`, `link`, `max_range_m`, `Failsafe`, `Field` | comm_sim.py | Radio-link model and fail-safe |
+| `fk`, `ik`, `gravity_torques`, `payload_limit` | arm_sim.py | Manipulator kinematics and payload |
+| `Procedure` | firing_sim.py | Firing-procedure state machine (SAFE / ARMED / LOCKOUT) with interlock reasons |
+| `MissionScene`, `eod_drive`, `arm_can_pick`, `score_of` | mission_sim.py | Mission stages and scoring |
 | `tr`, `install` | i18n.py | Translation at display time: Tkinter is hooked so all text is translated as it is shown, while internal values stay Thai. **Add English text in `i18n_en.py`.** |
 
 Headless example:

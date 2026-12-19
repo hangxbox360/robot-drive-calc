@@ -584,4 +584,10 @@ EN = {
     "ซ้าย": "left",
     "ขวา": "right",
     "ตรง": "ahead",
+    # จอยเกม + เครื่องยิง
+    "🎮 จอยเกม (USB / Bluetooth) + เครื่องยิง": "🎮 Gamepad (USB / Bluetooth) + launcher",
+    "ชนิดจอย": "Gamepad type",
+    "🎮 จอยเกม": "🎮 Gamepad",
+    "ไม่พบจอย": "No gamepad found",
+    "อัตโนมัติ": "Automatic",
 }

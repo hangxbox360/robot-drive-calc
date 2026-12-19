@@ -16,6 +16,10 @@ i18n.set_lang = lambda lang, save=True: _set_lang(lang, save=False)   # ห้�
 from drive_calc import (Requirement, Motor, forces, wheel_requirements,
                         gear_range, check_gear)
 import drive_sim3d as sim
+import tempfile                                      # noqa: E402
+import training_log                                  # noqa: E402
+
+training_log.PATH = os.path.join(tempfile.mkdtemp(), "training.json")        # ห้ามเขียนทับผลฝึกของผู้ใช้
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -505,7 +509,7 @@ def _():
         src = open(wp, encoding="utf-8").read()
         fake = base64.b85encode("Someone Else"[::-1].encode()).decode()
         open(wp, "w", encoding="utf-8").write(src.replace(watermark._ENC, fake))
-        for mod in ("drive_calc", "drive_gui", "drive_sim3d", "phone_joy"):
+        for mod in ("drive_calc", "drive_gui", "drive_sim3d", "phone_joy", "gamepad", "drone_sim"):
             r = subprocess.run([sys.executable, "-c", f"import {mod}"], cwd=tmp, capture_output=True, text=True,
                                timeout=60)
             assert r.returncode != 0 and "watermark" in r.stderr.lower(), f"แก้ชื่อแล้ว {mod} ยังทำงานได้"
@@ -687,6 +691,578 @@ def _():
     finally:
         app.destroy()
     assert not errs, errs[0]
+
+
+# ------------------------------------------------ จอยเกม + เครื่องยิง (หุ่นยนต์ EOD)
+import gamepad                                # noqa: E402
+
+sim.load_pad_style = lambda: "ps4"            # ไม่ขึ้นกับชนิดจอยที่ผู้ใช้เลือกไว้ในเครื่อง
+sim.save_pad_style = lambda st: None          # และห้ามเขียนทับค่าของผู้ใช้
+
+
+@test("จอยเกม EOD: L1 ค้างเดินหน้า ปล่อยหยุด · R1 ถอย · ✕ เพิ่มความเร็ว 4 ระดับ · ○ หยุด · อนาล็อกซ้ายเลี้ยว")
+def _():
+    import tkinter as tk
+    root = tk.Tk()
+    root.withdraw()
+    sim.save_pad_style = lambda st: None           # ห้ามเขียนไฟล์ตั้งค่าของผู้ใช้
+    try:
+        s = sim.Sim3D(root, sim.default_params)
+        s.running = False                          # เดินเฟรมเองในการทดสอบ
+        pad = s.pad = gamepad.FakePad()
+        rb = s.robot
+        v = lambda: (rb.vL + rb.vR) / 2
+
+        def run(n, **kw):
+            pad.set(**kw)
+            for _i in range(n):
+                s._frame()
+
+        x0 = rb.x
+        assert s.speed_level == 1
+        run(40, buttons=["L1"])                    # L1 ค้าง = เดินหน้า ที่ระดับ 1 (25%)
+        v1 = v()
+        assert s.thr == 0.25 and v1 > 0.05 and rb.x - x0 > 0.03, (s.thr, v1)
+        run(1)                                     # ปล่อย = หยุด (คำสั่งเป็น 0 ทันที)
+        assert s.thr == 0
+        run(60)
+        assert abs(v()) < 0.02, "ปล่อย L1 แล้วต้องหยุด"
+        for lv in (2, 3, 4, 4):                    # ✕ = เพิ่มทีละระดับ ไม่เกิน 4
+            run(1, buttons=["cross"])
+            run(1)
+            assert s.speed_level == lv, (lv, s.speed_level)
+        run(3)                                     # ไม่กด = ความเร็วคงที่
+        assert s.speed_level == 4
+        run(60, buttons=["L1"])
+        assert s.thr == 1.0 and v() > v1 * 2, ("ระดับ 4 ต้องเร็วกว่าระดับ 1", v(), v1)
+        run(60, buttons=["L1"])
+        assert s.speed_level == 4, "ไม่กด ✕ ระดับต้องไม่เปลี่ยน"
+        run(1, buttons=["L1", "circle"])           # ○ = หยุดทันที และกลับระดับ 1
+        assert s.speed_level == 1 and abs(v()) < 1e-6 and s.thr == 0
+        run(20, buttons=["L1"])                    # L1 ยังกดค้างหลัง ○: ไม่ออกตัวจนกว่าจะปล่อยก่อน
+        assert s.thr == 0 and abs(v()) < 1e-3, "หลังกด ○ ต้องไม่ออกตัวเองทั้งที่ยังกด L1 ค้าง"
+        run(1)
+        run(60, buttons=["R1"])                    # R1 ค้าง = ถอยหลัง
+        assert s.thr == -0.25 and v() < -0.05, "ถอยหลังไม่ได้"
+        run(60)
+        yaw0 = rb.yaw
+        run(30, lx=-1.0, buttons=["L1"])           # อนาล็อกซ้ายไปทางซ้าย = เลี้ยวซ้าย (yaw เพิ่ม)
+        assert rb.yaw > yaw0 + 0.05, "อนาล็อกซ้ายเลี้ยวไม่ได้"
+        run(1, buttons=["L1", "R1"])               # กดทั้งคู่ = ไม่ขยับ
+        assert s.thr == 0
+        help_txt = s.pad_help.cget("text")
+        assert "✕" in help_txt and "○" in help_txt and "L1" in help_txt, help_txt
+        s._close()
+    finally:
+        root.destroy()
+
+
+@test("จอยเกม EOD: ไม่กด L2 ยิงไม่ได้ · L2 ค้าง + อนาล็อกขวาเล็ง · R2 ยิง · กระสุนตก/โดนเป้า")
+def _():
+    import tkinter as tk
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        s = sim.Sim3D(root, sim.default_params)
+        s.running = False
+        pad = s.pad = gamepad.FakePad()
+        pad.set(r2=1.0)                            # R2 อย่างเดียว
+        s._frame()
+        assert not s.shots and s.ammo == sim.AMMO, "ไม่กด L2 ต้องยิงไม่ได้"
+        assert "L2" in s.msg[0], "ต้องบอกให้กด L2 ค้าง"
+        aim0 = list(s.robot.aim)
+        look0 = list(s.fpv_look)
+        pad.set(l2=1.0, rx=1.0, ry=1.0)            # L2 ค้าง + อนาล็อกขวา = เล็ง (กล้องไม่ขยับ)
+        for _i in range(10):
+            s._frame()
+        assert s.launcher_mode
+        assert s.robot.aim[0] < aim0[0] and s.robot.aim[1] > aim0[1], "อนาล็อกขวาเล็งไม่ได้"
+        assert s.fpv_look == look0, "โหมดเครื่องยิง: อนาล็อกขวาต้องไม่หมุนกล้อง"
+        for _i in range(200):                      # ดันสุด: หยุดที่ขีดจำกัด
+            s._frame()
+        assert abs(s.robot.aim[0]) <= sim.AIM_PAN + 1e-9 and s.robot.aim[1] <= sim.AIM_TILT[1] + 1e-9
+        pad.set(l2=1.0)
+        s._frame()
+        pad.set(l2=1.0, r2=1.0)                    # L2 ค้าง + R2 = ยิง
+        s._frame()
+        assert s.ammo == sim.AMMO - 1 and (s.shots or s.impacts), "L2 + R2 ต้องยิงได้"
+        for _i in range(150):                      # จุดตกแสดง 3 วินาที: ตรวจทันทีที่กระสุนตก
+            s._frame()
+            if not s.shots:
+                break
+        assert not s.shots and s.impacts, "กระสุนต้องตกถึงพื้น"
+        # เล็งให้ตรงเป้า: วางเป้าที่จุดตกที่คำนวณได้ แล้วยิง
+        s.robot.aim[:] = [0.0, math.radians(8)]
+        x, y, z = s.trajectory()[-1]
+        s.targets = [{"x": x, "y": y, "z": s.scen.world.height(x, y, s.robot), "hit": False}]
+        s.cool = 0
+        pad.set(l2=1.0)
+        s._frame()
+        pad.set(l2=1.0, r2=1.0)
+        s._frame()
+        for _i in range(150):
+            s._frame()
+        assert s.targets[0]["hit"], "ยิงตามเส้นเล็งแล้วต้องโดนเป้า"
+        for _i in range(sim.AMMO):                 # กระสุนหมด
+            s.cool = 0
+            s.fire()
+        assert s.ammo == 0 and not s.fire()
+        s.reset()
+        assert s.ammo == sim.AMMO and len(s.targets) == 3 and not any(t["hit"] for t in s.targets)
+        # คีย์บอร์ด (ไม่มีจอย): G ค้าง + F ยิง, ไม่กด G ยิงไม่ได้
+        s.pad = None
+        s.keys.clear()
+        s._frame()
+        assert not s.fire()
+        s.keys.add("g")
+        s._frame()
+        assert s.fire()
+        s._close()
+    finally:
+        root.destroy()
+
+
+@test("จอยเกม: เลือกได้ PS4 หรือ Xbox · ชื่อปุ่มบนจอเปลี่ยนตาม · อ่านค่าจอยถูก (deadzone, L2/R2)")
+def _():
+    import tkinter as tk
+    saved = []
+    sim.save_pad_style = saved.append
+    assert gamepad.label("L2", "xbox") == "LT" and gamepad.label("L2", "ps4") == "L2"
+    assert gamepad.label("triangle", "xbox") == "Y" and gamepad.label("options", "ps4") == "Options"
+    st = gamepad.PadState(lx=0.05, ly=-1.0, l2=0.9, r2=0.1, buttons=["L1"])
+    assert st.lx == 0 and st.ly == -1 and st["L2"] and not st["R2"] and st["L1"], st
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        s = sim.Sim3D(root, sim.default_params)
+        s.running = False
+        assert s.pad_style_cb.cget("values"), "ต้องมีช่องเลือกชนิดจอย"
+        s.pad_style_cb.current(gamepad.STYLES.index("xbox"))
+        s.pad_style_cb.event_generate("<<ComboboxSelected>>")
+        root.update()
+        assert s.pad_style == "xbox" and s.pad.style == "xbox" and saved[-1] == "xbox"
+        h = s.pad_help.cget("text")
+        assert "LT" in h and "RT" in h and "LB" in h and "L2" not in h, h
+        s.pad = gamepad.FakePad("xbox")
+        s.pad.set(r2=1.0)
+        s._frame()
+        assert "LT" in s.msg[0], "ข้อความเตือนต้องใช้ชื่อปุ่ม Xbox"
+        s.set_pad_style("ps4")
+        assert s.pad_style_cb.current() == gamepad.STYLES.index("ps4"), "ช่องเลือกต้องตรงกับชนิดที่ตั้ง"
+        h = s.pad_help.cget("text")
+        assert "L2" in h and "R2" in h and "△" in h and "LT" not in h, h
+        assert s.export_state()["pad_style"] == "ps4"
+        s._close()
+    finally:
+        root.destroy()
+
+
+# ------------------------------------------------ โดรน 3D (drone_sim.py)
+import drone_sim as dsim                       # noqa: E402
+
+
+def _fly(d, w, t, thr=0.0, yaw=0.0, pitch=0.0, roll=0.0, dt=1 / 120):
+    for _i in range(int(t / dt)):
+        d.step(dt, thr, yaw, pitch, roll, w)
+
+
+@test("โดรน: ติดเครื่อง → ขึ้นบินอัตโนมัติ 1.2 m → P ปล่อยอนาล็อกแล้วลอยนิ่ง · ดับเครื่องกลางอากาศไม่ได้")
+def _():
+    d, w = dsim.Drone(), dsim.World()
+    _fly(d, w, 1, thr=1.0)
+    assert d.landed and d.z == 0, "ยังไม่ติดเครื่อง ต้องขึ้นบินไม่ได้"
+    d.takeoff_or_land()
+    _fly(d, w, 5)
+    assert not d.landed and abs(d.z - dsim.TAKEOFF_ALT) < 0.15 and d.auto is None, d.z
+    assert not d.disarm() and d.armed, "ดับเครื่องกลางอากาศต้องไม่ได้"
+    _fly(d, w, 3, pitch=1.0)
+    assert d.x > 10 and abs(d.speed - dsim.MODES["P"]["v"]) < 0.3 and d.pitch > 0.05, (d.x, d.speed, d.pitch)
+    _fly(d, w, 3)
+    assert d.speed < 0.05 and abs(d.z - dsim.TAKEOFF_ALT) < 0.2, "P: ปล่อยอนาล็อกต้องเบรกและล็อกความสูง"
+    _fly(d, w, 2, thr=1.0)
+    assert d.z > 7, "คันเร่งขึ้น = ไต่ระดับ"
+    yaw0 = d.yaw
+    _fly(d, w, 0.5, yaw=1.0)
+    assert d.yaw > yaw0 + 0.6, "Yaw ไม่หมุน"
+
+
+@test("โดรน: Mode 2 ทิศถูก (Pitch หน้า, Roll ขวา ตามหัวโดรน) · S เร็วกว่า P · A ไหลตามลมไม่เบรกเอง")
+def _():
+    d, w = dsim.Drone(), dsim.World()
+    d.takeoff_or_land()
+    _fly(d, w, 5)
+    d.yaw = math.pi / 2                         # หันหัวไป +y: ขวามือ = +x
+    x0, y0 = d.x, d.y
+    _fly(d, w, 2, roll=1.0)
+    assert d.x - x0 > 4 and abs(d.y - y0) < 0.5, (d.x - x0, d.y - y0)
+    _fly(d, w, 3)
+    x0, y0 = d.x, d.y
+    _fly(d, w, 2, pitch=1.0)
+    assert d.y - y0 > 3 and abs(d.x - x0) < 0.5
+    d = dsim.Drone()                            # S: บินไปทาง +x (ไม่มีอาคารขวาง)
+    d.cycle_mode()
+    assert d.mode == "S"
+    d.takeoff_or_land()
+    _fly(d, w, 5)
+    _fly(d, w, 4, pitch=1.0)
+    assert d.speed > dsim.MODES["P"]["v"] + 3, "S ต้องเร็วกว่า P"
+    d2 = dsim.Drone()
+    d2.mode = "A"
+    d2.takeoff_or_land()
+    _fly(d2, w, 5)
+    x0 = d2.x
+    _fly(d2, w, 5)
+    assert d2.x - x0 > 1.0, "A: ปล่อยอนาล็อกแล้วต้องไหลตามลม"
+
+
+@test("โดรน: RTH กลับจุดขึ้นบินแล้วลงจอดดับเครื่อง · แบต 10% กลับเอง · ชนอาคารแรง = ตก · ลอดซุ้มนับคะแนน")
+def _():
+    d, w = dsim.Drone(), dsim.World()
+    d.takeoff_or_land()
+    _fly(d, w, 5)
+    _fly(d, w, 3, pitch=1.0, roll=-0.3)
+    d.rth()
+    _fly(d, w, 60)
+    assert d.landed and not d.armed and d.dist_home < 0.8, (d.dist_home, d.z, d.auto)
+    d.reset()
+    d.takeoff_or_land()
+    _fly(d, w, 5)
+    _fly(d, w, 2, pitch=1.0)
+    d.battery = 10.5
+    _fly(d, w, 20, pitch=1.0)
+    assert d.auto in ("rth", "land") or d.landed, "แบต 10% ต้องกลับจุดขึ้นบินเอง (โยกอนาล็อกยกเลิกไม่ได้)"
+    d.reset()
+    d.takeoff_or_land()
+    _fly(d, w, 5)
+    d.x, d.y, d.z = 7.0, 6.5, 2.0                # อาคาร (8–12, 4–9, สูง 6 m) อยู่ด้านหน้า
+    d.cycle_mode()                              # S: เร็ว
+    _fly(d, w, 3, pitch=1.0)
+    assert d.crashed and not d.armed, "ชนอาคารด้วยความเร็วสูงต้องตก"
+    assert not d.arm(), "ตกแล้วต้องติดเครื่องใหม่ไม่ได้จนกว่าจะเริ่มใหม่"
+    w.passed.clear()
+    gx, gy, gz, _gy, _sz = w.gates[0]
+    assert w.check_gates((gx - 1, gy, gz), (gx + 1, gy, gz)) == [0], "ลอดกลางซุ้มต้องนับ"
+    assert w.check_gates((gx - 1, gy, gz), (gx + 1, gy, gz)) == [], "ซุ้มเดิมนับครั้งเดียว"
+    assert w.check_gates((gx - 1, gy + 3, gz), (gx + 1, gy + 3, gz)) == [], "บินอ้อมซุ้มต้องไม่นับ"
+
+
+@test("โดรน: จอย PS4/Xbox · CSC ติดเครื่อง · △/Y ขึ้นบิน · Mode 1 สลับอนาล็อก · หน้าต่าง + English")
+def _():
+    import tkinter as tk
+    gamepad.save_style = lambda st: None
+    TH = re.compile("[฀-๿]")
+    app = dsim.DroneApp()
+    try:
+        app.running = False
+        pad = app.pad = gamepad.FakePad("ps4")
+        app.set_pad_style("ps4")
+        app.update()
+        pad.set(lx=1.0, ly=-1.0, rx=-1.0, ry=-1.0)          # CSC: อนาล็อกทั้งสองลงล่าง เข้าหากัน
+        for _i in range(int(dsim.ARM_HOLD / (4 * app.DT)) + 3):
+            app.frame()
+        assert app.drone.armed and app.drone.landed, "CSC ค้างแล้วต้องติดเครื่อง"
+        pad.set()
+        app.frame()
+        pad.set(buttons=["triangle"])                       # △ = ขึ้นบินอัตโนมัติ
+        app.frame()
+        pad.set()
+        for _i in range(40):
+            app.frame()
+        assert not app.drone.landed and app.drone.z > 0.8
+        pad.set(ly=1.0)                                     # Mode 2: อนาล็อกซ้ายขึ้น = ไต่
+        z0 = app.drone.z
+        for _i in range(10):
+            app.frame()
+        assert app.drone.z > z0 + 0.3
+        app.set_stick_mode(1)                               # Mode 1: อนาล็อกขวา = คันเร่ง
+        pad.set()
+        for _i in range(40):                                # รอให้หยุดไต่ก่อน
+            app.frame()
+        pad.set(ly=1.0)
+        x0, z0 = app.drone.x, app.drone.z
+        for _i in range(20):
+            app.frame()
+        assert app.drone.x > x0 + 0.5 and abs(app.drone.z - z0) < 0.3, "Mode 1: ซ้ายขึ้น = เดินหน้า"
+        app.set_pad_style("xbox")
+        assert "Y = " in app.help.cget("text") or "Y =" in app.help.cget("text")
+        assert "△" not in app.help.cget("text")
+        for v in dsim.VIEWS:
+            app.view = v
+            app.draw()
+            assert app.cv.find_withtag("wm"), "ทุกมุมมองต้องมีลายน้ำ"
+    finally:
+        app.destroy()
+    i18n.set_lang("en")
+    left = set()
+    try:
+        app = dsim.DroneApp()
+        app.running = False
+        app.pad = gamepad.FakePad()
+        app.update()
+        app.drone.takeoff_or_land()
+        app.drone.msg = "แบตเตอรี่เหลือ 20% — ควรกลับจุดขึ้นบิน"
+        app.frame()
+        for v in dsim.VIEWS:
+            app.view = v
+            app.draw()
+            texts = [app.cv.itemcget(i, "text") for i in app.cv.find_all() if app.cv.type(i) == "text"]
+            left |= {t for t in texts if TH.search(t)}
+
+        def walk(wd):
+            try:
+                t = wd.cget("text")
+                if TH.search(str(t)):
+                    left.add(str(t)[:60])
+            except tk.TclError:
+                pass
+            for c in wd.winfo_children():
+                walk(c)
+        walk(app)
+        if TH.search(app.title()):
+            left.add(app.title())
+        app.destroy()
+    finally:
+        i18n.set_lang("th")
+    left = {t for t in left if "ภาษาไทย" not in t}             # ปุ่มสลับกลับเป็นภาษาไทย
+    assert not left, sorted(left)[:5]
+
+
+# ------------------------------------------------ คณิตศาสตร์หุ่นยนต์ (robot_math.py)
+import robot_math as rmath                    # noqa: E402
+
+
+@test("คณิตหุ่นยนต์: ตัวอย่างจากสไลด์ RCV ตรงทุกข้อ (Translation, Rotation, TF, TF2 chain, PID)")
+def _():
+    bad = [(n, g, w) for n, g, w, ok in rmath.slide_examples() if not ok]
+    assert not bad, bad
+
+
+@test("คณิตหุ่นยนต์: Kinematics, Encoder, Quaternion คำนวณถูก")
+def _():
+    v, w = rmath.diff_forward(8, 10, 0.05, 0.30)
+    assert abs(v - 0.45) < 1e-9 and abs(w - 1 / 3) < 1e-9
+    wl, wr = rmath.diff_inverse(v, w, 0.05, 0.30)
+    assert abs(wl - 8) < 1e-9 and abs(wr - 10) < 1e-9
+    ws = rmath.mecanum_inverse(0.3, 0.2, 0.5, 0.05, 0.15, 0.15)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(ws, (-1, 13, 7, 5)))
+    back = rmath.mecanum_forward(ws, 0.05, 0.15, 0.15)
+    assert all(abs(a - b) < 1e-9 for a, b in zip(back, (0.3, 0.2, 0.5)))
+    rpm, rs = rmath.encoder_speed(48, 100, 11, 35)
+    assert abs(rpm - 74.805) < 1e-3 and abs(rs - 7.834) < 1e-3
+    q = rmath.euler_quat(0.3, 0.5, 0.7)
+    R, Rq = rmath.euler_R(0.3, 0.5, 0.7), rmath.quat_R(q)
+    assert abs(sum(c * c for c in q) - 1) < 1e-12
+    assert all(abs(R[i][j] - Rq[i][j]) < 1e-9 for i in range(3) for j in range(3))
+    _, st = rmath.pid_sim(32, 0, 0, 10)
+    assert st["osc"], "Kp=32 ต้องแกว่ง (สไลด์หน้า 98)"
+
+
+@test("คณิตหุ่นยนต์: เปิดทุกหัวข้อ + เล่นภาพเคลื่อนไหว + สลับภาษา โดยไม่มีข้อผิดพลาด")
+def _():
+    import tkinter as tk
+    errs = []
+    tk.Tk.report_callback_exception = lambda self, *a: errs.append(
+        "".join(traceback.format_exception(*a)))
+    app = rmath.MathApp()
+    try:
+        app.update()
+        for key, *_x in rmath.TOPICS:
+            app.select(key)
+            app.update()
+            assert app.out and app.out.text, key
+            assert app.cv.find_withtag("wm"), f"{key}: ไม่มีลายน้ำ"
+            assert app.out.anim, f"{key}: ไม่มีภาพเคลื่อนไหว"
+            if app.out.anim in ("t", "path", "sweep"):
+                before = {k: var.get() for k, var in app.vars.items()}
+                app.toggle_play()
+                for _i in range(8):
+                    app._tick()
+                    app.update()
+                if app.out.anim == "sweep":
+                    assert 0 < app.anim_t < 1, f"{key}: ภาพเคลื่อนไหวไม่เดิน"
+                    app.toggle_play()                   # หยุด -> กลับไปผลของค่าที่กรอก ช่องกรอกไม่ถูกแก้
+                    assert {k: var.get() for k, var in app.vars.items()} == before, key
+                    assert "_s" not in app.vals[key], key
+        app.select("euler")
+        app.vars["pitch"].set("90")
+        app.recalc()
+        assert any("Gimbal" in s for s, _t in app.out.text)
+        app.vars["pitch"].set("abc")
+        app.recalc()
+        app.update()
+        app._drag(type("E", (), {"x": 30, "y": 40})())
+        app._wheel(type("E", (), {"delta": 120})())
+    finally:
+        app.destroy()
+    assert not errs, errs[0]
+
+
+@test("คณิตหุ่นยนต์: โหมด English ไม่เหลือภาษาไทย")
+def _():
+    import tkinter as tk
+    TH = re.compile("[฀-๿]")
+    left = set()
+
+    def note(t):
+        for line in str(t).splitlines():
+            if TH.search(line) and "ภาษาไทย" not in line:
+                left.add(line.strip()[:80])
+
+    def walk(w):
+        try:
+            note(w.cget("text"))
+        except tk.TclError:
+            pass
+        if isinstance(w, tk.Canvas):
+            for i in w.find_all():
+                if w.type(i) == "text":
+                    note(w.itemcget(i, "text"))
+        if isinstance(w, tk.Text):
+            note(w.get("1.0", "end"))
+        if isinstance(w, tk.Listbox):
+            note("\n".join(w.get(0, "end")))
+        for c in w.winfo_children():
+            walk(c)
+    i18n.set_lang("en")
+    try:
+        app = rmath.MathApp()
+        note(app.title())
+        for key, *_x in rmath.TOPICS:
+            app.select(key)
+            app.update()
+            walk(app)
+        app.destroy()
+    finally:
+        i18n.set_lang("th")
+    assert not left, sorted(left)[:5]
+    i18n.set_lang("en")
+    try:
+        missing = [lab for _k, lab, *_x in rmath.TOPICS if lab not in i18n.EN]
+        assert not missing, f"ชื่อเมนูไม่มีคำแปล: {missing}"
+        assert rmath.menu_label("mec") == "Mecanum kinematics"
+    finally:
+        i18n.set_lang("th")
+
+
+@test("คณิตหุ่นยนต์: ทุกเมนูมีภาพเคลื่อนไหว และแต่ละเฟรมเปลี่ยนผลคำนวณจริง (เริ่ม → ค่าที่กรอก)")
+def _():
+    for key, *_x in rmath.TOPICS:
+        v = rmath.defaults(key)
+        o = rmath.compute(key, v)
+        assert o.anim, f"{key}: ไม่มีภาพเคลื่อนไหว"
+        if o.anim != "sweep":
+            continue
+        frames = []
+        for s_ in (0.0, 0.5, 1.0):
+            w = {k: (a + s_ * (v[k] - a)) if k in o.sweep else v[k] for k, a in ((k, o.sweep.get(k)) for k in v)}
+            w["_s"] = s_
+            frames.append(rmath.compute(key, w))
+        sig = lambda f: repr(f.scene) + repr(f.plot and f.plot.get("upto"))
+        assert sig(frames[0]) != sig(frames[1]) != sig(frames[2]), f"{key}: ภาพไม่เปลี่ยนระหว่างเล่น"
+        assert [t for t in frames[2].text] == [t for t in o.text], f"{key}: เฟรมสุดท้ายต้องตรงกับผลของค่าที่กรอก"
+
+
+@test("คณิตหุ่นยนต์: แก้ค่าระหว่างเล่นภาพเคลื่อนไหว ภาพเปลี่ยนตามค่าใหม่ทันที")
+def _():
+    app = rmath.MathApp()
+    try:
+        app.update()
+        app.select("rot2")
+        app.toggle_play()
+        for _i in range(20):
+            app._tick()
+        app.vars["th"].set("180")
+        app.recalc()
+        for _i in range(30):
+            app._tick()
+        s_ = min(app.anim_t, 1.0)
+        a = math.radians(180 * s_)
+        want = (3 * math.cos(a) - math.sin(a), 3 * math.sin(a) + math.cos(a))
+        got = app.out.values["p"]
+        assert all(abs(g - w) < 1e-6 for g, w in zip(got, want)), (got, want)
+        app.toggle_play()
+        assert abs(app.out.values["p"][0] + 3) < 1e-6, "หยุดแล้วต้องเป็นผลของ θ = 180°"
+    finally:
+        app.destroy()
+
+
+@test("คณิตหุ่นยนต์: กรอกค่าใหม่แล้วภาพเล่นเองจากค่าเดิมไปค่าใหม่ ทุกเมนู แล้วหยุดที่ค่าใหม่")
+def _():
+    app = rmath.MathApp()
+    try:
+        app.update()
+        app.select("rot2")
+        app.vars["th"].set("90")
+        app.recalc(animate=True)
+        assert app.trans, "กรอกค่าใหม่แล้วต้องเล่นภาพเอง"
+        seen = []
+        for _i in range(40):
+            app._tick()
+            seen.append(round(app.shown["th"], 3))
+        assert seen[0] > 30 and seen[-1] == 90 and seen == sorted(seen), seen[:5]
+        assert not app.trans and abs(app.out.values["p"][0] + 1) < 1e-9, "ต้องหยุดที่ผลของ θ = 90°"
+        assert app.vars["th"].get() == "90", "ช่องกรอกต้องไม่ถูกแก้"
+        app.recalc(animate=True)                            # ค่าไม่เปลี่ยน -> ไม่เล่น
+        assert not app.trans
+        app.vars["th"].set("abc")
+        app.recalc(animate=True)                            # ค่าผิด -> ไม่เล่น ไม่ crash
+        assert not app.trans
+        for key, _l, _p, inputs in rmath.TOPICS:           # ทุกเมนู: แก้ช่องแรกแล้วเล่นเองจนจบโดยไม่ error
+            app.select(key)
+            k, _lab, d, lo, hi, step = inputs[0]
+            app.vars[k].set(f"{d + 3 * step if d + 3 * step <= hi else d - 3 * step:g}")
+            app.recalc(animate=True)
+            assert app.trans, f"{key}: ไม่เล่นเอง"
+            for _i in range(30):
+                app._tick()
+            assert not app.trans and app.out.text, key
+            assert app.shown == app.vals[key], f"{key}: ภาพสุดท้ายต้องเป็นค่าที่กรอก"
+    finally:
+        app.destroy()
+
+
+@test("คณิตหุ่นยนต์: เมนูแยกกลุ่ม · ทุกเมนูเป็นฟังก์ชันแยก calc_<key> · แถบเมนู/รายการ/ดูโค้ด ใช้ได้")
+def _():
+    import inspect
+    keys = [k for k, *_x in rmath.TOPICS]
+    assert len(keys) == 12 and len(set(keys)) == 12, keys
+    for k in keys:
+        fn = rmath.MENU_FN[k]
+        assert fn.__name__ == f"calc_{k}" and fn.__doc__, k
+        assert rmath.MENU_GROUP[k] in rmath.GROUPS, k
+        assert f'@menu("{k}"' in inspect.getsource(rmath), f"{k}: ไม่มี @menu เหนือฟังก์ชัน"
+    assert all(any(rmath.MENU_GROUP[k] == g for k in keys) for g in rmath.GROUPS), "มีกลุ่มว่าง"
+    app = rmath.MathApp()
+    try:
+        app.update()
+        bar = app.nametowidget(app.cget("menu"))
+        casc = [i for i in range(bar.index("end") + 1) if bar.type(i) == "cascade"]
+        assert len(casc) == len(rmath.GROUPS), "แถบเมนูต้องมีหนึ่งรายการต่อกลุ่ม"
+        sub = app.nametowidget(bar.entrycget(casc[2], "menu"))
+        sub.invoke(0)                                   # กลุ่ม Kinematics -> เมนูแรก = diff
+        assert app.key == "diff", app.key
+        hdr = app.rows.index(None, 1)                   # คลิกหัวกลุ่มที่ 2 -> เปิดเมนูแรกของกลุ่ม
+        app.lst.selection_clear(0, "end")
+        app.lst.selection_set(hdr)
+        app._on_list()
+        assert app.key == "rot2", app.key
+        assert "calc_rot2()" in app.txt.get("1.0", "end")
+        w = app.show_code()
+        code = w.code.get("1.0", "end")
+        assert code.lstrip().startswith('@menu("rot2"') and "def calc_rot2(o, v):" in code
+        w.destroy()
+        app.key = "pid"
+        app._step_topic(1)
+        assert app.key == "pose", "↓ จากเมนูสุดท้ายต้องวนกลับไปเมนูแรก"
+    finally:
+        app.destroy()
+
+
+# ------------------------------------------------ แบบจำลองชุดใหม่ (power / comm / arm / firing / mission)
+import test_sims                                # noqa: E402  (รันแยกได้: python test_sims.py)
+test_sims.register(test)
+import test_studio                              # noqa: E402  (รันแยกได้: python test_studio.py)
+test_studio.register(test)
 
 
 # ------------------------------------------------ สรุป

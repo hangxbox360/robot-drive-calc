@@ -65,6 +65,14 @@ _PHRASE = re.compile("|".join(re.escape(k) for k in _keys))
 _GAP = "\x00"
 
 
+def add(entries):
+    """เพิ่มคำแปลจากโปรแกรมอื่น (เช่น robot_math.py) แล้วสร้างตัวค้นวลีใหม่"""
+    global _keys, _PHRASE
+    EN.update(entries)
+    _keys = sorted((k for k in EN if THAI.search(k)), key=len, reverse=True)
+    _PHRASE = re.compile("|".join(re.escape(k) for k in _keys))
+
+
 def _tidy(s):
     """ใส่ช่องว่างระหว่างคำที่แปลแล้ว แต่ไม่ใส่ข้างเครื่องหมายวรรคตอน/ช่องว่างเดิม"""
     s = re.sub(_GAP + r"+", _GAP, s)

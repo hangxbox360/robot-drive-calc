@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>คู่มือใช้งานจอยเกม หุ่นยนต์ EOD และแบบจำลองโดรน 3D</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  body { font-family: "Leelawadee UI", "Tahoma", sans-serif; font-size: 10.5pt; line-height: 1.6; color: #1f2328; }
+  h1 { font-size: 20pt; margin: 0 0 4px; color: #0b3d2e; }
+  h2 { font-size: 14pt; color: #0b3d2e; border-bottom: 2px solid #2f6f3e; padding-bottom: 3px; margin-top: 22px; page-break-after: avoid; }
+  h3 { font-size: 11.5pt; color: #2f6f3e; margin: 14px 0 4px; page-break-after: avoid; }
+  .cover { border-left: 6px solid #2f6f3e; padding: 6px 14px; margin-bottom: 14px; background: #f3f8f4; }
+  .sub { color: #57606a; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 9.8pt; page-break-inside: avoid; }
+  th, td { border: 1px solid #d0d7de; padding: 4px 7px; vertical-align: top; text-align: left; }
+  th { background: #eaf3ec; }
+  td.n { text-align: right; font-family: Consolas, monospace; }
+  code, pre { font-family: Consolas, monospace; font-size: 9.3pt; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; padding: 7px 10px; border-radius: 4px; white-space: pre-wrap; page-break-inside: avoid; }
+  .f { font-family: "Cambria Math", Cambria, serif; font-size: 11pt; background: #fbfbf4; border: 1px solid #e6e2c3; padding: 5px 10px; margin: 5px 0; border-radius: 4px; }
+  .note { background: #fff8e6; border-left: 4px solid #d4a72c; padding: 6px 10px; margin: 8px 0; page-break-inside: avoid; }
+  .ok { color: #1a7f37; font-weight: bold; } .bad { color: #cf222e; font-weight: bold; }
+  .step { counter-increment: s; }
+  .pb { page-break-before: always; }
+  .two { display: flex; gap: 14px; align-items: flex-start; }
+  .two > div { flex: 1; }
+  kbd { border: 1px solid #8c959f; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; font-family: Consolas, monospace; font-size: 9pt; background: #fff; }
+  ul, ol { margin: 4px 0 8px; padding-left: 22px; }
+  li { margin: 1px 0; }
+  .wm-f { position: fixed; left: 0; right: 0; bottom: 0; text-align: right; font: 700 9pt "Segoe UI", sans-serif;
+          color: #6e7781; padding: 2mm 4mm; }
+  .wm-d { position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-24deg);
+          font: 700 46pt "Segoe UI", sans-serif; color: rgba(9, 105, 218, 0.07); z-index: -1; pointer-events: none; }
+  img.shot { width: 74%; display: block; margin-left: auto; margin-right: auto; border: 1px solid #d0d7de; border-radius: 4px; margin: 4px 0 2px; }
+  .cap { color: #57606a; font-size: 9pt; margin: 0 auto 8px; width: 74%; }
+  svg.pad { width: 100%; height: auto; display: block; margin: 4px 0 8px; }
+  .big { font-size: 11.5pt; }
+</style>
+</head>
+<body>
+<div class="wm-d">Tanapat Wareechol</div>
+<div class="wm-f">© 2026 Tanapat Wareechol</div>
+
+<div class="cover">
+  <h1>คู่มือใช้งานจอยเกม<br>หุ่นยนต์ EOD และแบบจำลองโดรน 3D</h1>
+  <div class="sub">ชุดโปรแกรม: <code>gamepad.py</code> · <code>drive_sim3d.py</code> · <code>drone_sim.py</code> &nbsp;|&nbsp; ธันวาคม 2569<br>
+  ใช้ได้กับจอย PS4 / PS5 และจอยแบบ Xbox (รวมถึง Flydigi) ทั้งแบบสาย USB, ตัวรับสัญญาณ และ Bluetooth · ใช้คีย์บอร์ดแทนได้ทุกคำสั่ง</div>
+</div>
+
+<h3>สารบัญ</h3>
+<ol>
+  <li>เตรียมจอยและเลือกชนิดจอย</li>
+  <li>ขับหุ่นยนต์ EOD ด้วยจอย (แบบจำลอง 3D)</li>
+  <li>เครื่องยิงบนหุ่นยนต์ EOD</li>
+  <li>แบบจำลองโดรน 3D</li>
+  <li>ใช้คีย์บอร์ดแทนจอย</li>
+  <li>แก้ปัญหาที่พบบ่อย</li>
+</ol>
+
+<h2>1. เตรียมจอยและเลือกชนิดจอย</h2>
+<ol>
+  <li><b>ต่อจอย</b> ด้วยสาย USB (ต้องเป็นสายที่ส่งข้อมูลได้ ไม่ใช่สายชาร์จอย่างเดียว), ตัวรับสัญญาณ (dongle) หรือ Bluetooth
+    <ul>
+      <li>จอย PS4 แบบ Bluetooth: กด <b>Share + PS ค้าง</b> จนไฟกะพริบถี่ แล้วไปที่ Windows → Settings → Bluetooth &amp; devices → Add device → เลือก “Wireless Controller”</li>
+      <li>จอย Flydigi: เปิดจอยด้วยปุ่ม Home แล้วรอจนไฟติดนิ่ง ใช้ได้ทั้งโหมด Xbox (X-input) และโหมด PS4</li>
+    </ul></li>
+  <li><b>เปิดโปรแกรม</b> จากไอคอนเดสก์ท็อป <b>“จำลอง 3D หุ่นยนต์”</b> หรือ <b>“จำลองโดรนบิน 3D”</b> (หรือ <code>python drive_sim3d.py</code> · <code>python drone_sim.py</code>)
+    โปรแกรมค้นหาจอยเองทุก 2 วินาที จึงเสียบจอยทีหลังได้ ไม่ต้องปิดเปิดโปรแกรมใหม่</li>
+  <li><b>เลือกชนิดจอย</b> ในช่อง <b>ชนิดจอย</b>: <i>อัตโนมัติ</i>, <i>PS4 / PS5</i> หรือ <i>Xbox</i>
+    ชื่อปุ่มบนจอจะเปลี่ยนตามจอยที่เลือก และโปรแกรมจำค่าไว้ใช้ร่วมกันทั้ง 2 โปรแกรม (ไฟล์ <code>~/.drive_sim_pad.json</code>)</li>
+  <li>เมื่อพบจอย จะขึ้นข้อความสีเขียว <b>“เชื่อมต่อแล้ว: …”</b></li>
+</ol>
+<table>
+  <tr><th>ชื่อปุ่มในคู่มือ (PS4)</th><td>L1</td><td>R1</td><td>L2</td><td>R2</td><td>✕</td><td>○</td><td>□</td><td>△</td><td>Options</td></tr>
+  <tr><th>ปุ่มเดียวกันบนจอย Xbox</th><td>LB</td><td>RB</td><td>LT</td><td>RT</td><td>A</td><td>B</td><td>X</td><td>Y</td><td>Start (Menu)</td></tr>
+</table>
+<div class="note"><b>ทดสอบจอย:</b> เปิด Command Prompt ในโฟลเดอร์โปรแกรมแล้วพิมพ์ <code>python gamepad.py ps4</code> (หรือ <code>xbox</code>)
+โปรแกรมจะแสดงค่าทุกปุ่มและทุกแกนแบบสด ๆ กดทีละปุ่มเพื่อดูว่าโปรแกรมอ่านได้ตรงหรือไม่</div>
+
+<h2 class="pb">2. ขับหุ่นยนต์ EOD ด้วยจอย (แบบจำลอง 3D)</h2>
+<svg class="pad" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="Leelawadee UI, Tahoma" font-size="13">
+<text x="380.0" y="20" text-anchor="middle" font-weight="bold" font-size="14" fill="#2f6f3e">หุ่นยนต์ EOD (drive_sim3d.py)</text>
+<path d="M250.0,95 Q230.0,80 260.0,78 L500.0,78 Q530.0,80 510.0,95 L545.0,230 Q555.0,285 505.0,280 Q475.0,275 450.0,225 L310.0,225 Q285.0,275 255.0,280 Q205.0,285 215.0,230 Z" fill="#eef1f4" stroke="#57606a" stroke-width="2"/>
+<rect x="232.0" y="62" width="56" height="14" rx="5" fill="#d0d7de" stroke="#57606a"/>
+<text x="260.0" y="73" text-anchor="middle" font-size="10">L1</text>
+<rect x="236.0" y="44" width="48" height="16" rx="6" fill="#c4cbd3" stroke="#57606a"/>
+<text x="260.0" y="56" text-anchor="middle" font-size="10">L2</text>
+<rect x="472.0" y="62" width="56" height="14" rx="5" fill="#d0d7de" stroke="#57606a"/>
+<text x="500.0" y="73" text-anchor="middle" font-size="10">R1</text>
+<rect x="476.0" y="44" width="48" height="16" rx="6" fill="#c4cbd3" stroke="#57606a"/>
+<text x="500.0" y="56" text-anchor="middle" font-size="10">R2</text>
+<path d="M262.0,111 h16 v16 h16 v16 h-16 v16 h-16 v-16 h-16 v-16 h16 Z" fill="#8c959f"/>
+<circle cx="490.0" cy="115" r="9" fill="#fff" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="490.0" y="119.5" text-anchor="middle" font-size="11" fill="#1a7f37">△</text>
+<circle cx="510.0" cy="135" r="9" fill="#fff" stroke="#cf222e" stroke-width="1.5"/>
+<text x="510.0" y="139.5" text-anchor="middle" font-size="11" fill="#cf222e">○</text>
+<circle cx="490.0" cy="155" r="9" fill="#fff" stroke="#0969da" stroke-width="1.5"/>
+<text x="490.0" y="159.5" text-anchor="middle" font-size="11" fill="#0969da">✕</text>
+<circle cx="470.0" cy="135" r="9" fill="#fff" stroke="#bf3989" stroke-width="1.5"/>
+<text x="470.0" y="139.5" text-anchor="middle" font-size="11" fill="#bf3989">□</text>
+<circle cx="325.0" cy="190" r="22" fill="#57606a"/><circle cx="325.0" cy="190" r="14" fill="#8c959f"/>
+<circle cx="435.0" cy="190" r="22" fill="#57606a"/><circle cx="435.0" cy="190" r="14" fill="#8c959f"/>
+<rect x="342.0" y="105" width="18" height="9" rx="3" fill="#8c959f"/><text x="351.0" y="100" text-anchor="middle" font-size="9">Share</text>
+<rect x="400.0" y="105" width="18" height="9" rx="3" fill="#8c959f"/><text x="409.0" y="100" text-anchor="middle" font-size="9">Options</text>
+<rect x="340.0" y="120" width="80" height="45" rx="6" fill="#dfe4e8" stroke="#8c959f"/>
+<polyline points="232.0,52 215,45.0 203,45.0" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="232.0" cy="52" r="2.5" fill="#2f6f3e"/>
+<text x="8" y="43.0" text-anchor="start" font-weight="bold" fill="#2f6f3e">L2 ค้าง</text>
+<text x="8" y="58.0" text-anchor="start" font-size="11.5" fill="#1f2328">โหมดเครื่องยิง</text>
+<polyline points="232.0,69 215,135.0 203,135.0" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="232.0" cy="69" r="2.5" fill="#2f6f3e"/>
+<text x="8" y="133.0" text-anchor="start" font-weight="bold" fill="#2f6f3e">L1 ค้าง</text>
+<text x="8" y="148.0" text-anchor="start" font-size="11.5" fill="#1f2328">เดินหน้า · ปล่อย = หยุด</text>
+<polyline points="270.0,135 215,225.0 203,225.0" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="270.0" cy="135" r="2.5" fill="#2f6f3e"/>
+<text x="8" y="223.0" text-anchor="start" font-weight="bold" fill="#2f6f3e">ลูกศร ขึ้น/ลง</text>
+<text x="8" y="238.0" text-anchor="start" font-size="11.5" fill="#1f2328">Flipper</text>
+<polyline points="325.0,190 215,315.0 203,315.0" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="325.0" cy="190" r="2.5" fill="#2f6f3e"/>
+<text x="8" y="313.0" text-anchor="start" font-weight="bold" fill="#2f6f3e">อนาล็อกซ้าย</text>
+<text x="8" y="328.0" text-anchor="start" font-size="11.5" fill="#1f2328">เลี้ยว (Mecanum: สไลด์ข้าง)</text>
+<polyline points="528.0,52 545,45.0 557,45.0" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="528.0" cy="52" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="43.0" text-anchor="end" font-weight="bold" fill="#2f6f3e">R2</text>
+<text x="752" y="58.0" text-anchor="end" font-size="11.5" fill="#1f2328">ยิง (ต้องกด L2 ค้าง)</text>
+<polyline points="528.0,69 545,83.57142857142857 557,83.57142857142857" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="528.0" cy="69" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="81.57142857142857" text-anchor="end" font-weight="bold" fill="#2f6f3e">R1 ค้าง</text>
+<text x="752" y="96.57142857142857" text-anchor="end" font-size="11.5" fill="#1f2328">ถอยหลัง · ปล่อย = หยุด</text>
+<polyline points="490.0,115 545,122.14285714285714 557,122.14285714285714" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="490.0" cy="115" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="120.14285714285714" text-anchor="end" font-weight="bold" fill="#2f6f3e">△</text>
+<text x="752" y="135.14285714285714" text-anchor="end" font-size="11.5" fill="#1f2328">เปลี่ยนมุมมอง</text>
+<polyline points="510.0,135 545,160.71428571428572 557,160.71428571428572" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="510.0" cy="135" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="158.71428571428572" text-anchor="end" font-weight="bold" fill="#2f6f3e">○</text>
+<text x="752" y="173.71428571428572" text-anchor="end" font-size="11.5" fill="#1f2328">หยุดทันที (กลับระดับ 1)</text>
+<polyline points="490.0,155 545,199.28571428571428 557,199.28571428571428" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="490.0" cy="155" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="197.28571428571428" text-anchor="end" font-weight="bold" fill="#2f6f3e">✕</text>
+<text x="752" y="212.28571428571428" text-anchor="end" font-size="11.5" fill="#1f2328">เพิ่มความเร็ว 1 ระดับ (1–4)</text>
+<polyline points="470.0,135 545,237.85714285714283 557,237.85714285714283" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="470.0" cy="135" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="235.85714285714283" text-anchor="end" font-weight="bold" fill="#2f6f3e">□</text>
+<text x="752" y="250.85714285714283" text-anchor="end" font-size="11.5" fill="#1f2328">กล้องกลับตรง</text>
+<polyline points="435.0,190 545,276.42857142857144 557,276.42857142857144" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="435.0" cy="190" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="274.42857142857144" text-anchor="end" font-weight="bold" fill="#2f6f3e">อนาล็อกขวา</text>
+<text x="752" y="289.42857142857144" text-anchor="end" font-size="11.5" fill="#1f2328">หมุนกล้อง · โหมดยิง = เล็ง</text>
+<polyline points="409.0,109 545,315.0 557,315.0" fill="none" stroke="#2f6f3e" stroke-width="1" opacity="0.7"/>
+<circle cx="409.0" cy="109" r="2.5" fill="#2f6f3e"/>
+<text x="752" y="313.0" text-anchor="end" font-weight="bold" fill="#2f6f3e">Options</text>
+<text x="752" y="328.0" text-anchor="end" font-size="11.5" fill="#1f2328">รีเซ็ต</text>
+</svg>
+<table>
+  <tr><th style="width:22%">ปุ่ม (PS4 / Xbox)</th><th>หน้าที่</th></tr>
+  <tr><td><b>L1 / LB ค้าง</b></td><td>เดินหน้า · ปล่อย = หยุด</td></tr>
+  <tr><td><b>R1 / RB ค้าง</b></td><td>ถอยหลัง · ปล่อย = หยุด · กด L1 และ R1 พร้อมกัน = ไม่ขยับ</td></tr>
+  <tr><td><b>✕ / A</b></td><td>เพิ่มความเร็ว 1 ระดับต่อการกด 1 ครั้ง · ไม่กด = ความเร็วคงที่ (ดูตารางระดับด้านล่าง)</td></tr>
+  <tr><td><b>○ / B</b></td><td>หยุดทันที และกลับไปเริ่มที่ระดับ 1 · ถ้ายังกด L1/R1 ค้างอยู่ หุ่นยนต์จะรอให้ปล่อยก่อนจึงออกตัวใหม่ (กันวิ่งต่อเอง)</td></tr>
+  <tr><td>อนาล็อกซ้าย</td><td>เลี้ยวซ้าย/ขวา (ระบบ Mecanum: สไลด์ข้าง)</td></tr>
+  <tr><td>อนาล็อกขวา</td><td>หมุนกล้องบนหุ่นยนต์ ±30° (สลับเป็นมุมมองกล้องหุ่นยนต์ให้เอง) · ระบบ Mecanum: หมุนตัว</td></tr>
+  <tr><td>ลูกศร ขึ้น / ลง</td><td>ยก / ลด Flipper (เฉพาะระบบสายพาน + Flipper)</td></tr>
+  <tr><td>△ / Y · □ / X · Options / Start</td><td>เปลี่ยนมุมมอง · กล้องกลับตรง · รีเซ็ต (หุ่นยนต์กลับจุดเริ่ม กระสุนเต็ม เป้าใหม่)</td></tr>
+</table>
+<h3>ระดับความเร็ว</h3>
+<table>
+  <tr><th>ระดับ</th><td class="n">1</td><td class="n">2</td><td class="n">3</td><td class="n">4</td></tr>
+  <tr><th>ความเร็ว (% ของ “ความเร็วสั่งสูงสุด” ในแท็บควบคุม)</th><td class="n">25%</td><td class="n">50%</td><td class="n">75%</td><td class="n">100%</td></tr>
+</table>
+<ul>
+  <li>เริ่มต้นที่ระดับ 1 ทุกครั้งที่เปิดโปรแกรม รีเซ็ต หรือกด ○</li>
+  <li>ถึงระดับ 4 แล้วกด ✕ อีก จะค้างอยู่ที่ระดับ 4 · ต้องการช้าลงให้กด ○ แล้วเพิ่มใหม่</li>
+  <li>ระดับปัจจุบันแสดงที่แถบสถานะล่างซ้าย เช่น <b>ความเร็วระดับ 2/4 (50%)</b> และขึ้นข้อความทุกครั้งที่เปลี่ยนระดับ</li>
+</ul>
+
+<h2 class="pb">3. เครื่องยิงบนหุ่นยนต์ EOD</h2>
+<img class="shot" src="img/eod_launcher.png" alt="โหมดเครื่องยิง">
+<p class="cap">ภาพที่ 1 กด L2 ค้าง: เส้นประสีแดงคือวิถีกระสุน วงเล็งคือจุดตก แถบสีแดงล่างซ้ายบอกมุมเล็ง กระสุนที่เหลือ เป้าที่ยิงโดน และระดับความเร็ว</p>
+<ol>
+  <li><b>กด L2 ค้าง</b> = เข้าโหมดเครื่องยิง แถบล่างซ้ายเปลี่ยนเป็นสีแดง “โหมด: เครื่องยิง”</li>
+  <li>ระหว่างกด L2 ค้าง ใช้ <b>อนาล็อกขวาเล็ง</b>: ซ้าย/ขวา = หันป้อม (±120°) · ขึ้น/ลง = มุมเงย (−10° ถึง 45°) กล้องจะไม่หมุนตาม</li>
+  <li><b>กด R2</b> = ยิง 1 นัด (เว้นช่วง 0.6 วินาทีต่อนัด) · <span class="bad">ถ้าไม่ได้กด L2 ค้าง จะยิงไม่ออก</span> และขึ้นข้อความเตือนให้กด L2 ค้างก่อน</li>
+  <li>กระสุนมี 10 นัด · สนามมีเป้าสีแดง 3 อัน ยิงโดนแล้วเป้าล้มและนับคะแนน · กระสุนหมดให้กด Options เพื่อรีเซ็ต</li>
+  <li>ปล่อย L2 = กลับโหมดขับปกติ อนาล็อกขวากลับไปใช้หมุนกล้อง</li>
+</ol>
+<div class="note">เคล็ดลับ: ขับให้เป้าอยู่ด้านหน้าในระยะ 3–6 ม. ก่อน แล้วกด L2 ค้างปรับมุมเงยจนวงเล็งทับเป้า จึงกด R2</div>
+<img class="shot" src="img/eod_padtab.png" alt="แท็บจอยเกม">
+<p class="cap">ภาพที่ 2 แท็บ “🎮 จอยเกม” ด้านขวา: เลือกชนิดจอย ดูสถานะการเชื่อมต่อ และสรุปหน้าที่ปุ่มตามชนิดจอยที่เลือก</p>
+
+<h2 class="pb">4. แบบจำลองโดรน 3D</h2>
+<p>เปิดจากไอคอน <b>“จำลองโดรนบิน 3D”</b> บนเดสก์ท็อป, ดับเบิลคลิก <code>run_drone.bat</code> หรือ <code>python drone_sim.py</code>
+การบังคับเป็นแบบมาตรฐานของโดรน <b>Mode 2</b> (เลือก Mode 1 ได้ในช่อง “รูปแบบอนาล็อก”)</p>
+<svg class="pad" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="Leelawadee UI, Tahoma" font-size="13">
+<text x="380.0" y="20" text-anchor="middle" font-weight="bold" font-size="14" fill="#0969da">โดรน 3D (drone_sim.py) · Mode 2</text>
+<path d="M250.0,95 Q230.0,80 260.0,78 L500.0,78 Q530.0,80 510.0,95 L545.0,230 Q555.0,285 505.0,280 Q475.0,275 450.0,225 L310.0,225 Q285.0,275 255.0,280 Q205.0,285 215.0,230 Z" fill="#eef1f4" stroke="#57606a" stroke-width="2"/>
+<rect x="232.0" y="62" width="56" height="14" rx="5" fill="#d0d7de" stroke="#57606a"/>
+<text x="260.0" y="73" text-anchor="middle" font-size="10">L1</text>
+<rect x="236.0" y="44" width="48" height="16" rx="6" fill="#c4cbd3" stroke="#57606a"/>
+<text x="260.0" y="56" text-anchor="middle" font-size="10">L2</text>
+<rect x="472.0" y="62" width="56" height="14" rx="5" fill="#d0d7de" stroke="#57606a"/>
+<text x="500.0" y="73" text-anchor="middle" font-size="10">R1</text>
+<rect x="476.0" y="44" width="48" height="16" rx="6" fill="#c4cbd3" stroke="#57606a"/>
+<text x="500.0" y="56" text-anchor="middle" font-size="10">R2</text>
+<path d="M262.0,111 h16 v16 h16 v16 h-16 v16 h-16 v-16 h-16 v-16 h16 Z" fill="#8c959f"/>
+<circle cx="490.0" cy="115" r="9" fill="#fff" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="490.0" y="119.5" text-anchor="middle" font-size="11" fill="#1a7f37">△</text>
+<circle cx="510.0" cy="135" r="9" fill="#fff" stroke="#cf222e" stroke-width="1.5"/>
+<text x="510.0" y="139.5" text-anchor="middle" font-size="11" fill="#cf222e">○</text>
+<circle cx="490.0" cy="155" r="9" fill="#fff" stroke="#0969da" stroke-width="1.5"/>
+<text x="490.0" y="159.5" text-anchor="middle" font-size="11" fill="#0969da">✕</text>
+<circle cx="470.0" cy="135" r="9" fill="#fff" stroke="#bf3989" stroke-width="1.5"/>
+<text x="470.0" y="139.5" text-anchor="middle" font-size="11" fill="#bf3989">□</text>
+<circle cx="325.0" cy="190" r="22" fill="#57606a"/><circle cx="325.0" cy="190" r="14" fill="#8c959f"/>
+<circle cx="435.0" cy="190" r="22" fill="#57606a"/><circle cx="435.0" cy="190" r="14" fill="#8c959f"/>
+<rect x="342.0" y="105" width="18" height="9" rx="3" fill="#8c959f"/><text x="351.0" y="100" text-anchor="middle" font-size="9">Share</text>
+<rect x="400.0" y="105" width="18" height="9" rx="3" fill="#8c959f"/><text x="409.0" y="100" text-anchor="middle" font-size="9">Options</text>
+<rect x="340.0" y="120" width="80" height="45" rx="6" fill="#dfe4e8" stroke="#8c959f"/>
+<polyline points="325.0,190 215,45.0 203,45.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="325.0" cy="190" r="2.5" fill="#0969da"/>
+<text x="8" y="43.0" text-anchor="start" font-weight="bold" fill="#0969da">อนาล็อกซ้าย</text>
+<text x="8" y="58.0" text-anchor="start" font-size="11.5" fill="#1f2328">ขึ้นลง = คันเร่ง · ซ้ายขวา = หมุนหัว</text>
+<polyline points="270.0,135 215,180.0 203,180.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="270.0" cy="135" r="2.5" fill="#0969da"/>
+<text x="8" y="178.0" text-anchor="start" font-weight="bold" fill="#0969da">ลูกศร ขึ้น/ลง</text>
+<text x="8" y="193.0" text-anchor="start" font-size="11.5" fill="#1f2328">ก้ม / เงยกล้อง</text>
+<polyline points="351.0,109 215,315.0 203,315.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="351.0" cy="109" r="2.5" fill="#0969da"/>
+<text x="8" y="313.0" text-anchor="start" font-weight="bold" fill="#0969da">CSC</text>
+<text x="8" y="328.0" text-anchor="start" font-size="11.5" fill="#1f2328">อนาล็อกทั้งสองลงล่าง-เข้าหากัน ค้าง = ติดเครื่อง</text>
+<polyline points="490.0,115 545,45.0 557,45.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="490.0" cy="115" r="2.5" fill="#0969da"/>
+<text x="752" y="43.0" text-anchor="end" font-weight="bold" fill="#0969da">△</text>
+<text x="752" y="58.0" text-anchor="end" font-size="11.5" fill="#1f2328">ขึ้นบิน / ลงจอดอัตโนมัติ</text>
+<polyline points="510.0,135 545,99.0 557,99.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="510.0" cy="135" r="2.5" fill="#0969da"/>
+<text x="752" y="97.0" text-anchor="end" font-weight="bold" fill="#0969da">○</text>
+<text x="752" y="112.0" text-anchor="end" font-size="11.5" fill="#1f2328">กลับจุดขึ้นบิน (RTH)</text>
+<polyline points="470.0,135 545,153.0 557,153.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="470.0" cy="135" r="2.5" fill="#0969da"/>
+<text x="752" y="151.0" text-anchor="end" font-weight="bold" fill="#0969da">□</text>
+<text x="752" y="166.0" text-anchor="end" font-size="11.5" fill="#1f2328">โหมดการบิน P → S → A</text>
+<polyline points="490.0,155 545,207.0 557,207.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="490.0" cy="155" r="2.5" fill="#0969da"/>
+<text x="752" y="205.0" text-anchor="end" font-weight="bold" fill="#0969da">✕</text>
+<text x="752" y="220.0" text-anchor="end" font-size="11.5" fill="#1f2328">เปลี่ยนมุมมอง</text>
+<polyline points="409.0,109 545,261.0 557,261.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="409.0" cy="109" r="2.5" fill="#0969da"/>
+<text x="752" y="259.0" text-anchor="end" font-weight="bold" fill="#0969da">Options</text>
+<text x="752" y="274.0" text-anchor="end" font-size="11.5" fill="#1f2328">ติด / ดับเครื่อง</text>
+<polyline points="435.0,190 545,315.0 557,315.0" fill="none" stroke="#0969da" stroke-width="1" opacity="0.7"/>
+<circle cx="435.0" cy="190" r="2.5" fill="#0969da"/>
+<text x="752" y="313.0" text-anchor="end" font-weight="bold" fill="#0969da">อนาล็อกขวา</text>
+<text x="752" y="328.0" text-anchor="end" font-size="11.5" fill="#1f2328">ขึ้นลง = เดินหน้า/ถอย · ซ้ายขวา = บินข้าง</text>
+</svg>
+<h3>ขั้นตอนการบิน</h3>
+<ol>
+  <li><b>ติดเครื่อง (Arm):</b> โยก <b>อนาล็อกซ้ายไปล่างขวา และอนาล็อกขวาไปล่างซ้าย</b> (ลงล่างและเข้าหากัน) ค้างไว้ประมาณ 0.6 วินาที
+      แบบ CSC ของ DJI หรือกด <b>Options</b> · ใบพัดเริ่มหมุนแต่โดรนยังไม่ขึ้น</li>
+  <li><b>ขึ้นบิน:</b> กด <b>△</b> โดรนขึ้นเองแล้วลอยนิ่งที่ 1.2 ม. หรือดันอนาล็อกซ้ายขึ้นเพื่อไต่เอง</li>
+  <li><b>บิน:</b> อนาล็อกซ้าย = ไต่/ลดระดับ และหมุนหัว · อนาล็อกขวา = เดินหน้า/ถอย และบินออกข้าง (ทิศตามหัวโดรน)
+      ปล่อยอนาล็อก = ล็อกความสูงไว้</li>
+  <li><b>ลงจอด:</b> กด <b>△</b> อีกครั้ง หรือดึงอนาล็อกซ้ายลงจนถึงพื้น · ถึงพื้นแล้วกด Options หรือทำ CSC เพื่อดับเครื่อง
+      (ดับเครื่องกลางอากาศไม่ได้ เพื่อความปลอดภัย)</li>
+  <li><b>กลับจุดขึ้นบิน (RTH):</b> กด <b>○</b> โดรนไต่ไป 15 ม. บินกลับ ลงจอด แล้วดับเครื่องเอง · โยกอนาล็อกระหว่างทาง = ยกเลิก</li>
+</ol>
+<h3>โหมดการบิน (กด □ เพื่อสลับ)</h3>
+<table>
+  <tr><th>โหมด</th><th>ความเร็วสูงสุด</th><th>ลักษณะ</th></tr>
+  <tr><td><b>P</b> · Position</td><td class="n">6 m/s</td><td>ปล่อยอนาล็อกแล้วโดรนเบรกและลอยนิ่งเอง เหมาะกับผู้เริ่มต้น</td></tr>
+  <tr><td><b>S</b> · Sport</td><td class="n">14 m/s</td><td>เร็วและเอียงตัวได้มากขึ้น ระยะเบรกยาวขึ้น</td></tr>
+  <tr><td><b>A</b> · Attitude</td><td class="n">6 m/s</td><td>ไม่เบรกเอง โดรนไหลตามลม (ลม 0.6 m/s) ต้องคุมตำแหน่งเองทั้งหมด</td></tr>
+</table>
+<h3>มุมมอง</h3>
+<p>มุมมองมี 3 แบบ สลับด้วย <b>✕</b>: ติดตามด้านหลัง · กล้องโดรน (FPV) · มุมสูง · ลูกศรขึ้น/ลง = ก้มเงยกล้อง · ลากเมาส์ = หมุนกล้อง · ล้อเมาส์ = ซูม</p>
+<h3>ระบบความปลอดภัย</h3>
+<table>
+  <tr><th style="width:55%">เหตุการณ์</th><th>สิ่งที่โดรนทำ</th></tr>
+  <tr><td>แบตเตอรี่ 20%</td><td>ขึ้นเตือนให้กลับจุดขึ้นบิน</td></tr>
+  <tr><td>แบตเตอรี่ 10%</td><td>กลับจุดขึ้นบินเอง <b>โยกอนาล็อกยกเลิกไม่ได้</b></td></tr>
+  <tr><td>แบตเตอรี่ 5%</td><td>ลงจอดทันทีตรงจุดที่อยู่</td></tr>
+  <tr><td>ความสูง 120 ม.</td><td>เพดานบิน ไต่ต่อไม่ได้</td></tr>
+  <tr><td>ชนอาคารเร็วกว่า 3 m/s · ลงพื้นด้วยความเร็วดิ่งเกิน 3 m/s · แตะพื้นขณะบินเร็วเกิน 4 m/s</td><td>โดรนตก · กด <kbd>R</kbd> หรือปุ่ม “เริ่มใหม่” เพื่อเริ่มใหม่</td></tr>
+</table>
+<img class="shot" src="img/drone_chase.png" alt="มุมมองติดตาม">
+<p class="cap">ภาพที่ 3 มุมมองติดตามด้านหลัง: มุมบนซ้ายแสดงโหมด ความสูง ความเร็ว ระยะจากจุดขึ้นบิน เวลาบิน และแบตเตอรี่ · มุมล่างขวาแสดงตำแหน่งอนาล็อกทั้งสอง · เส้นประสีฟ้าคือแนวดิ่งลงพื้น</p>
+<img class="shot" src="img/drone_fpv.png" alt="มุมมอง FPV">
+<p class="cap">ภาพที่ 4 มุมมองกล้องโดรน (FPV) มีเส้นขอบฟ้าเทียมและมุมกล้อง · ซุ้มสีส้มมีหมายเลข บินลอดเพื่อเก็บคะแนน (สนามมีซุ้ม 5 ซุ้ม อาคาร 4 หลัง)</p>
+
+
+<h2 class="pb">5. ใช้คีย์บอร์ดแทนจอย</h2>
+<div class="two"><div>
+<h3>หุ่นยนต์ EOD</h3>
+<table>
+  <tr><th>ปุ่ม</th><th>หน้าที่</th></tr>
+  <tr><td><kbd>W</kbd> <kbd>S</kbd></td><td>เดินหน้า / ถอยหลัง</td></tr>
+  <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>เลี้ยว</td></tr>
+  <tr><td><kbd>Space</kbd> · <kbd>R</kbd></td><td>หยุด · รีเซ็ต</td></tr>
+  <tr><td><kbd>G</kbd> ค้าง</td><td>โหมดเครื่องยิง</td></tr>
+  <tr><td><kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></td><td>เล็ง (ขณะกด G ค้าง)</td></tr>
+  <tr><td><kbd>F</kbd></td><td>ยิง (ต้องกด G ค้าง)</td></tr>
+  <tr><td><kbd>V</kbd></td><td>เปลี่ยนมุมมอง</td></tr>
+</table>
+</div><div>
+<h3>โดรน</h3>
+<table>
+  <tr><th>ปุ่ม</th><th>หน้าที่</th></tr>
+  <tr><td><kbd>W</kbd> <kbd>S</kbd></td><td>คันเร่ง ไต่ / ลด</td></tr>
+  <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>หมุนหัว</td></tr>
+  <tr><td>ลูกศร</td><td>เดินหน้า/ถอย · บินข้าง</td></tr>
+  <tr><td><kbd>Enter</kbd></td><td>ติด / ดับเครื่อง</td></tr>
+  <tr><td><kbd>T</kbd> · <kbd>H</kbd></td><td>ขึ้นบิน/ลงจอด · กลับบ้าน</td></tr>
+  <tr><td><kbd>M</kbd> · <kbd>V</kbd></td><td>โหมด P/S/A · มุมมอง</td></tr>
+  <tr><td><kbd>PgUp</kbd> <kbd>PgDn</kbd> · <kbd>R</kbd></td><td>ก้มเงยกล้อง · เริ่มใหม่</td></tr>
+</table>
+</div></div>
+<div class="note">ถ้ากดคีย์บอร์ดแล้วไม่มีอะไรเกิดขึ้น ให้คลิกที่ภาพ 3D หนึ่งครั้งเพื่อให้หน้าต่างรับคีย์บอร์ด ใช้ได้ทั้งแป้นไทยและอังกฤษ</div>
+
+<h2>6. แก้ปัญหาที่พบบ่อย</h2>
+<table>
+  <tr><th style="width:32%">อาการ</th><th>วิธีแก้</th></tr>
+  <tr><td>ขึ้น “ไม่พบจอย”</td><td>
+    <ul>
+      <li>สาย USB อาจเป็นสายชาร์จอย่างเดียว ลองเปลี่ยนเป็นสายที่โอนไฟล์จากมือถือได้</li>
+      <li>จอยอาจไปเชื่อมกับ PS4 หรือมือถือ ให้ปิด Bluetooth ของเครื่องนั้น</li>
+      <li>กดปุ่ม PS / Home บนจอย 1 ครั้ง แล้วรอ 2 วินาที</li>
+    </ul></td></tr>
+  <tr><td>เชื่อมต่อได้แล้วหลุดไปเองภายในไม่กี่วินาที</td><td>ชาร์จแบตจอย · เสียบตัวรับสัญญาณเข้าพอร์ตของคอมโดยตรง (ไม่ผ่าน hub) · ให้จอยอยู่ใกล้ตัวรับ</td></tr>
+  <tr><td>ชื่อปุ่มบนจอไม่ตรงกับจอย</td><td>เปลี่ยนช่อง “ชนิดจอย” เป็น PS4 / PS5 หรือ Xbox ให้ตรงกับจอยที่ใช้ (จอย Flydigi ในโหมด PS4 ให้เลือก PS4)</td></tr>
+  <tr><td>กดปุ่มแล้วทำงานผิดปุ่ม</td><td>รัน <code>python gamepad.py ps4</code> กดทีละปุ่ม แล้วแจ้งผู้พัฒนาว่าปุ่มไหนแสดงเป็นชื่ออะไร</td></tr>
+  <tr><td>กด R2 แล้วยิงไม่ออก</td><td>ต้องกด L2 ค้างไว้ก่อนเสมอ · ดูจำนวนกระสุนที่แถบล่างซ้าย ถ้าหมดให้กด Options</td></tr>
+  <tr><td>กด L1 แล้วหุ่นยนต์ไม่ขยับหลังกด ○</td><td>ปล่อย L1 ก่อน 1 ครั้งแล้วกดใหม่ (ระบบกันวิ่งต่อเองหลังสั่งหยุด)</td></tr>
+  <tr><td>โดรนติดเครื่องไม่ได้</td><td>ต้องอยู่บนพื้น · โยกอนาล็อกให้สุดทั้งสองข้าง (ลงล่างและเข้าหากัน) ค้างไว้ หรือกด Options · แบตต่ำกว่า 5% ติดเครื่องไม่ได้</td></tr>
+  <tr><td>โดรนไหลไปเองเมื่อปล่อยอนาล็อก</td><td>อยู่ในโหมด A กด □ จนเป็นโหมด P</td></tr>
+</table>
+</body>
+</html>

@@ -24,11 +24,16 @@ drive_sim3d.py — แบบจำลอง 3 มิติ + ระบบคว�
   - ข้ามขั้น / ช่องว่าง ตัดสินด้วยเกณฑ์เรขาคณิตของแต่ละระบบขับ
   - ค่าพื้นผิวและสัมประสิทธิ์ต่าง ๆ เป็นค่าประมาณเพื่อการเรียนรู้
 """
+import json
 import math
+import os
 import sys
+import time
 import tkinter as tk
 from tkinter import ttk
 
+import appbase
+import gamepad
 import i18n
 import watermark
 WM = watermark.require("ffc4630ae4941800cd845021")
@@ -40,12 +45,51 @@ i18n.install()
 G = 9.81
 FONT = ("Leelawadee UI", 10)
 FONT_B = ("Leelawadee UI", 10, "bold")
+# วิธีใช้จอย: {L1} {R2} {triangle} … ถูกแทนด้วยชื่อปุ่มของจอยที่เลือก (PS4 หรือ Xbox)
+PAD_HELP = {
+    "th": ("{L1} ค้าง = เดินหน้า · {R1} ค้าง = ถอยหลัง · ปล่อย = หยุด\n"
+           "{cross} = เพิ่มความเร็ว 1 ระดับ (มี 4 ระดับ: 25/50/75/100%) · ไม่กด = ความเร็วคงที่\n"
+           "{circle} = หยุดทันที (กลับระดับ 1) · อนาล็อกซ้าย = เลี้ยว (Mecanum: สไลด์ข้าง)\n"
+           "อนาล็อกขวา = หมุนกล้อง (Mecanum: หมุนตัว) · ลูกศรขึ้น/ลง = Flipper\n"
+           "{L2} ค้าง = โหมดเครื่องยิง: อนาล็อกขวา = เล็ง · {R2} = ยิง (ไม่กด {L2} ยิงไม่ได้)\n"
+           "{triangle} = มุมมอง · {square} = กล้องตรง · {options} = รีเซ็ต · ไม่มีจอย: G ค้าง + IJKL เล็ง + F ยิง"),
+    "en": ("Hold {L1} = forward · hold {R1} = reverse · release = stop\n"
+           "{cross} = one speed level up (4 levels: 25/50/75/100%) · not pressed = speed stays the same\n"
+           "{circle} = stop now (back to level 1) · left stick = steer (Mecanum: strafe)\n"
+           "Right stick = turn the camera (Mecanum: rotate) · D-pad up/down = flipper\n"
+           "Hold {L2} = launcher mode: right stick = aim · {R2} = fire (no {L2}, no firing)\n"
+           "{triangle} = view · {square} = centre camera · {options} = reset · No pad: hold G + IJKL aim + F fire"),
+}
+
+
+def load_pad_style():
+    return gamepad.load_style()
+
+
+def save_pad_style(style):
+    gamepad.save_style(style)
+
+
+def L(th, en):
+    """ข้อความที่มีชื่อปุ่มจอยแทรกอยู่: เลือกภาษาเองแทนการแปลทีละวลี"""
+    return en if i18n.get_lang() == "en" else th
+
+
 PHONE_HINT = "กดเปิด แล้วเปิดลิงก์ที่ขึ้นบนมือถือ (มือถือต้องต่อ Wi-Fi วงเดียวกับคอม)"
 CAM_LIMIT = math.radians(30)        # หมุนกล้องบนหุ่นยนต์ได้ ±30° (แพนและก้มเงย)
 CAM_RATE = math.radians(45)         # ความเร็วหมุนกล้องเมื่อกดค้าง (องศา/วินาที)
 VIEWS = ("ติดตาม (มุมมองบุคคลที่ 3)", "กล้องบนหุ่นยนต์ (FPV)", "มุมสูง (มองจากด้านบน)")
 GREEN, RED, BLUE, ORANGE, GREY = "#1a7f37", "#cf222e", "#0969da", "#bc4c00", "#57606a"
 FLIPPER_LEN = 0.306              # m (ตามเอกสาร)
+# เครื่องยิง (Disruptor) บนหุ่นยนต์ EOD: กด L2 ค้าง = โหมดเครื่องยิง · อนาล็อกขวา = เล็ง · R2 = ยิง
+AIM_PAN = math.radians(120)      # หันซ้าย/ขวาได้ ±120°
+AIM_TILT = (math.radians(-10), math.radians(45))
+AIM_RATE = math.radians(60)      # องศา/วินาที เมื่อโยกอนาล็อกสุด
+SHOT_SPEED = 9.0                 # m/s ความเร็วกระสุนที่ปากลำกล้อง
+AMMO = 10
+FIRE_COOLDOWN = 0.6              # วินาที
+SPEED_LEVELS = 4                 # จอย: กด ✕ (Xbox: A) เพิ่มทีละระดับ = 25 / 50 / 75 / 100 % ของความเร็วสั่งสูงสุด
+TARGET_SIZE = 0.3
 
 # ---------------------------------------------------------------- ระบบขับเคลื่อน
 # grip = ตัวคูณแรงยึดเกาะ, drive_frac = สัดส่วนน้ำหนักบนล้อขับ, turn = ตัวคูณแรงต้านการเลี้ยว
@@ -429,6 +473,7 @@ class Robot:
         self.batt_wh = battery(req, forces(flat)["total"])["energy_wh"]
         self.v_max_nom = mot.nominal_speed / gear * 2 * math.pi * self.r / 60
         self.flipper = 0.0
+        self.aim = [0.0, math.radians(10)]                   # เครื่องยิง: [หันซ้ายขวา, เงย] (rad)
         self.reset(0.0, 0.0)
 
     def reset(self, x, y, yaw=0.0):
@@ -680,6 +725,7 @@ class Robot:
         F += box(-0.05, 0.05, -0.03, 0.03, top, top + 0.22, "#6e7781")
         F += box(-0.04, 0.07, -0.05, 0.05, top + 0.22, top + 0.30, "#f0b429")
         F += box(L / 2 - 0.06, L / 2 - 0.01, -0.06, 0.06, top, top + 0.04, "#cf222e")
+        F += self._launcher_faces()
         return [([self.to_world(p) for p in poly], c) for poly, c in F]
 
     def _wheel(self, xc, yc, r, w, color, n=10, steer=0.0, zc=None, rollers=False):
@@ -715,6 +761,48 @@ class Robot:
         for k in range(4):
             (ax, az), (bx, bz) = p[k], p[(k + 1) % 4]
             F.append(([(ax, y0, az), (bx, y0, bz), (bx, y1, bz), (ax, y1, az)], shade(c, 0.8)))
+        return F
+
+    @property
+    def top(self):
+        return 2 * self.r + 0.06 if self.tracked else self.r + 0.12
+
+    @property
+    def launcher_pivot(self):
+        """จุดหมุนเครื่องยิง (พิกัดตัวหุ่นยนต์): ด้านหลังเสากล้อง"""
+        return (-0.13, 0.0, self.top + 0.09)
+
+    def launcher_dir_body(self):
+        pan, tilt = self.aim
+        return (math.cos(tilt) * math.cos(pan), math.cos(tilt) * math.sin(pan), math.sin(tilt))
+
+    def muzzle(self):
+        """(ตำแหน่งปากลำกล้อง, ทิศยิง) ในพิกัดโลก"""
+        pv, d = self.launcher_pivot, self.launcher_dir_body()
+        a = self.to_world(pv)
+        b = self.to_world((pv[0] + d[0] * 0.36, pv[1] + d[1] * 0.36, pv[2] + d[2] * 0.36))
+        return b, norm(sub(b, a))
+
+    def _launcher_faces(self):
+        px, py, pz = self.launcher_pivot
+        pan, tilt = self.aim
+        cp, sp, ct, st = math.cos(pan), math.sin(pan), math.cos(tilt), math.sin(tilt)
+
+        def turret(p):                                      # หมุนรอบแกนตั้ง (pan) รอบจุดหมุน
+            x, y, z = p
+            return (px + x * cp - y * sp, py + x * sp + y * cp, z)
+
+        def barrel(p):                                      # เงย (tilt) แล้วหัน (pan)
+            x, y, z = p
+            x1, z1 = x * ct - z * st, x * st + z * ct
+            return turret((x1, y, pz + z1))
+        F = []
+        for poly, c in box(-0.07, 0.07, -0.07, 0.07, self.top, pz - 0.02, "#57606a"):
+            F.append(([turret(q) for q in poly], c))
+        for poly, c in box(-0.06, 0.36, -0.025, 0.025, -0.025, 0.025, "#24292f"):
+            F.append(([barrel(q) for q in poly], c))
+        for poly, c in box(0.30, 0.37, -0.035, 0.035, -0.035, 0.035, "#cf222e"):
+            F.append(([barrel(q) for q in poly], c))
         return F
 
     @property
@@ -855,9 +943,9 @@ def simulate(req, mot, gear, eta, dtype, scen, v_cmd, dt=1 / 60):
 
 
 # ================================================================ หน้าต่างจำลอง
-class Sim3D(tk.Toplevel):
+class Sim3D(appbase.ChildWindow):
     DT = 1 / 120
-    WIN_KEYS = {87: "w", 65: "a", 83: "s", 68: "d", 81: "q", 69: "e", 82: "r", 86: "v",
+    WIN_KEYS = {87: "w", 65: "a", 83: "s", 68: "d", 81: "q", 69: "e", 82: "r", 86: "v", 70: "f", 71: "g",
                 73: "i", 74: "j", 75: "k", 76: "l",
                 32: "space", 38: "up", 40: "down", 37: "left", 39: "right"}
 
@@ -878,6 +966,16 @@ class Sim3D(tk.Toplevel):
         self.queue = []
         self.compare_job = None
         self.phone = None
+        self.pad_style = load_pad_style()               # ชนิดจอยที่เลือก: auto / ps4 / xbox
+        self.pad = gamepad.Gamepad(self.pad_style)       # จอยเกมที่เสียบคอม (ทดสอบใส่ gamepad.FakePad แทนได้)
+        self.pad_state = None
+        self.pad_cmd = None
+        self.thr = 0.0                   # คำสั่งเดินหน้า/ถอยจากจอย (-1 … 1)
+        self.speed_level = 1             # ระดับความเร็ว 1–4 (✕ เพิ่ม, ○ หยุดและกลับระดับ 1)
+        self.pad_hold = False            # หลังกด ○: ไม่ขยับจนกว่าจะปล่อย L1/R1 ก่อน
+        self.launcher_mode = False       # กด L2 ค้าง (หรือ G บนคีย์บอร์ด)
+        self.shots, self.impacts, self.targets = [], [], []
+        self.ammo, self.cool, self.msg = AMMO, 0.0, ("", 0.0)
         self.cam = {"yaw": math.radians(-140), "pitch": math.radians(30), "dist": 5.0}
         self.follow = tk.BooleanVar(value=True)
         self.view = tk.StringVar(value=VIEWS[0])
@@ -917,13 +1015,19 @@ class Sim3D(tk.Toplevel):
             self.vcmd.set(st.get("vcmd", self.vcmd.get()))
             if st.get("phone"):
                 self.toggle_phone()
+            if st.get("pad_style"):
+                self.set_pad_style(st["pad_style"])
 
     def export_state(self):
         return {"dtype": self.dtype, "scen_key": self.scen_key, "view": self.view.get(),
-                "fov": self.fov.get(), "vcmd": self.vcmd.get(), "phone": bool(self.phone)}
+                "fov": self.fov.get(), "vcmd": self.vcmd.get(), "phone": bool(self.phone),
+                "pad_style": self.pad_style}
 
     def toggle_lang(self):
         """สลับ ไทย/English แล้วสร้างหน้าต่างใหม่ (คงระบบขับ สถานการณ์ มุมมอง จอยมือถือไว้)"""
+        if self.embedded:
+            self.winfo_toplevel().toggle_lang()
+            return
         if hasattr(self.master, "toggle_lang"):          # เปิดจาก GUI คำนวณ: ให้หน้าหลักสร้างใหม่ทั้งคู่
             self.master.toggle_lang()
             return
@@ -981,7 +1085,9 @@ class Sim3D(tk.Toplevel):
         ctl = ttk.Frame(self.nb, padding=6)
         tel = ttk.Frame(self.nb, padding=6)
         logf = ttk.Frame(self.nb, padding=4)
+        padf = ttk.Frame(self.nb, padding=6)
         self.nb.add(ctl, text="ควบคุม")
+        self.nb.add(padf, text="🎮 จอยเกม")
         self.nb.add(tel, text="ค่าที่วัดได้")
         self.nb.add(logf, text="ผลทดสอบ")
         self.tab_log = logf
@@ -1041,6 +1147,26 @@ class Sim3D(tk.Toplevel):
                                  wrap="none", takefocus=0)
         self.phone_info = ttk.Label(ph, text=PHONE_HINT, foreground=GREY, wraplength=330, justify="left")
         self.phone_info.pack(fill="x", pady=(4, 0))
+
+        gp = ttk.LabelFrame(padf, text="🎮 จอยเกม (USB / Bluetooth) + เครื่องยิง", padding=6)
+        gp.pack(fill="x")
+        srow = ttk.Frame(gp)
+        srow.pack(fill="x")
+        ttk.Label(srow, text="ชนิดจอย").pack(side="left")
+        self.pad_style_cb = ttk.Combobox(srow, state="readonly", width=30,
+                                         values=[tr(gamepad.STYLE_NAMES[k]) for k in gamepad.STYLES])
+        self.pad_style_cb.current(gamepad.STYLES.index(self.pad_style))
+        self.pad_style_cb.pack(side="right", fill="x", expand=True, padx=(6, 0))
+        self.pad_style_cb.bind("<<ComboboxSelected>>", lambda e: (
+            self.set_pad_style(gamepad.STYLES[self.pad_style_cb.current()]),
+            self.pad_style_cb.selection_clear(), self._focus_canvas()))
+        self.pad_lbl = ttk.Label(gp, text="ไม่พบจอย", foreground=GREY, font=FONT_B)
+        self.pad_lbl.pack(anchor="w", pady=(3, 0))
+        self.pad_help = ttk.Label(gp, foreground=GREY, wraplength=330, justify="left", text="")
+        self.pad_help.pack(fill="x", pady=(2, 0))
+        for lb in (self.pad_help, self.phone_info):          # ตัดบรรทัดตามความกว้างแท็บจริง ไม่ล้นขอบ
+            lb.bind("<Configure>", lambda e, w=lb: w.configure(wraplength=max(120, e.width - 6)))
+        self._pad_help_text()
 
         sb = ttk.Scrollbar(logf, orient="vertical")
         sb.pack(side="right", fill="y")
@@ -1122,6 +1248,7 @@ class Sim3D(tk.Toplevel):
         self.robot = Robot(req, mot, gear, eta, self.dtype)
         self.robot.reset(*self.scen.runs[0]["start"])
         self.flip_var.set(0.0)
+        self._reset_launcher()
         self.desc.config(text=self.scen.desc)
         self.vscale.configure(to=max(0.2, round(self.robot.v_max_nom * 1.2, 1)))
         k = self.robot.kind
@@ -1142,11 +1269,212 @@ class Sim3D(tk.Toplevel):
         self.vcmd.set(round(min(self.params[0].velocity, self.robot.v_max_nom), 2))
         self._log(self._param_text())
 
+    def set_design(self, dtype):
+        """รับแบบใหม่จากหน้าคำนวณ: เปลี่ยนระบบขับแล้วโหลดค่าทั้งหมด"""
+        self.dtype = dtype
+        self._cancel_pending()
+        self.reload()
+
     def reset(self):
         self.stop_auto(quiet=True)
         self.robot.reset(*self.scen.runs[0]["start"])
         self.flip_var.set(0.0)
         self.fpv_look = [0.0, math.radians(-8)]
+        self._reset_launcher()
+
+    # ------------------------------------------------------------ เครื่องยิง + เป้า
+    def _reset_launcher(self):
+        """กระสุนเต็ม เป้าใหม่ 3 อัน ด้านหน้าหุ่นยนต์ 4, 6, 8 m"""
+        rb = self.robot
+        rb.aim[:] = [0.0, math.radians(10)]
+        self.thr = 0.0
+        self.speed_level, self.pad_hold = 1, False
+        self.shots, self.impacts = [], []
+        self.ammo, self.cool = AMMO, 0.0
+        c, s_ = math.cos(rb.yaw), math.sin(rb.yaw)
+        self.targets = []
+        world = self.scen.world
+
+        def clear(x, y):                       # พื้นเรียบ: รอบเป้าสูง 0 ทั้งหมด (ไม่ทับทางลาด/ขั้น/บันได)
+            return all(world.height(x + dx, y + dy, rb) == 0.0 and not world.collide([(x + dx, y + dy)])
+                       for dx in (-0.4, 0, 0.4) for dy in (-0.4, 0, 0.4))
+        for d, off in ((4.0, 0.8), (6.0, -1.0), (8.0, 0.3)):
+            spot = None
+            for k in range(60):                # ถ้าวางไม่ได้ ขยับออกด้านข้างทีละ 0.5 m สลับซ้าย/ขวา
+                o2 = off + (k + 1) // 2 * 0.5 * (1 if k % 2 else -1)
+                x, y = rb.x + d * c - o2 * s_, rb.y + d * s_ + o2 * c
+                if clear(x, y) and all(math.hypot(x - t["x"], y - t["y"]) > 1.0 for t in self.targets):
+                    spot = (x, y)
+                    break
+            x, y = spot or (rb.x + d * c - off * s_, rb.y + d * s_ + off * c)
+            self.targets.append({"x": x, "y": y, "z": world.height(x, y, rb), "hit": False})
+
+    def _say(self, text, sec=2.5):
+        self.msg = (text, time.monotonic() + sec)
+
+    def fire(self):
+        """ยิง 1 นัด — ยิงได้เฉพาะตอนอยู่ในโหมดเครื่องยิง (กด L2 ค้าง)"""
+        if not self.launcher_mode:
+            b = self.btn("L2")
+            self._say(L(f"ยิงไม่ได้ — กด {b} ค้างเพื่อเข้าโหมดเครื่องยิงก่อน",
+                        f"Cannot fire — hold {b} to enter launcher mode first"))
+            return False
+        if self.ammo <= 0:
+            b = self.btn("options")
+            self._say(L(f"กระสุนหมด — กด R (หรือ {b}) เพื่อรีเซ็ต", f"Out of ammo — press R (or {b}) to reset"))
+            return False
+        if self.cool > 0:
+            return False
+        p, d = self.robot.muzzle()
+        self.shots.append({"p": p, "v": tuple(k * SHOT_SPEED for k in d), "t": 0.0})
+        self.ammo -= 1
+        self.cool = FIRE_COOLDOWN
+        return True
+
+    def _shots_step(self, dt):
+        self.cool = max(0.0, self.cool - dt)
+        world, rb, keep = self.scen.world, self.robot, []
+        for sh in self.shots:
+            n = 4
+            for _ in range(n):
+                h = dt / n
+                x, y, z = sh["p"]
+                vx, vy, vz = sh["v"]
+                vz -= G * h
+                sh["p"], sh["v"], sh["t"] = (x + vx * h, y + vy * h, z + vz * h), (vx, vy, vz), sh["t"] + h
+                hit = None
+                for tg in self.targets:
+                    if not tg["hit"] and abs(sh["p"][0] - tg["x"]) < TARGET_SIZE / 2 + 0.04 and \
+                            abs(sh["p"][1] - tg["y"]) < TARGET_SIZE / 2 + 0.04 and \
+                            tg["z"] - 0.04 <= sh["p"][2] <= tg["z"] + TARGET_SIZE + 0.04:
+                        hit = tg
+                if hit:
+                    hit["hit"] = True
+                    self.impacts.append({"p": sh["p"], "t": 0.0, "hit": True})
+                    n_ = sum(t['hit'] for t in self.targets)
+                    self._say(L(f"ยิงโดนเป้า! ({n_}/{len(self.targets)})", f"Target hit! ({n_}/{len(self.targets)})"))
+                    break
+                if sh["p"][2] <= world.height(sh["p"][0], sh["p"][1], rb) or sh["t"] > 6:
+                    self.impacts.append({"p": sh["p"], "t": 0.0, "hit": False})
+                    break
+            else:
+                keep.append(sh)
+        self.shots = keep
+        for im in self.impacts:
+            im["t"] += dt
+        self.impacts = [im for im in self.impacts if im["t"] < 3.0]
+
+    def trajectory(self):
+        """เส้นทางกระสุนที่จะยิงออกไป (ใช้วาดเส้นเล็ง) และจุดตก"""
+        p, d = self.robot.muzzle()
+        v = [k * SHOT_SPEED for k in d]
+        pts, world, rb = [p], self.scen.world, self.robot
+        for _ in range(120):
+            h = 0.03
+            v[2] -= G * h
+            p = (p[0] + v[0] * h, p[1] + v[1] * h, p[2] + v[2] * h)
+            pts.append(p)
+            if p[2] <= world.height(p[0], p[1], rb):
+                break
+        return pts
+
+    # ------------------------------------------------------------ จอยเกม
+    def _pad_frame(self, dt):
+        """อ่านจอยเกมหนึ่งครั้งต่อเฟรม: L1 เดินหน้า, R1 ถอย, ✕ ระดับความเร็ว, ○ หยุด, เลี้ยว, เครื่องยิง"""
+        st = self.pad.read() if self.pad else None
+        self.pad_state = st
+        txt = (L(f"เชื่อมต่อแล้ว: {st.name}", f"Connected: {st.name}") if st
+               else L("ไม่พบจอย (เสียบจอยแล้วรอ 2 วินาที)", "No gamepad found (plug it in and wait 2 s)"))
+        if self.pad_lbl.cget("text") != txt:
+            self.pad_lbl.config(text=txt, foreground=GREEN if st else GREY)
+        self.pad_cmd = None
+        rb = self.robot
+        self.launcher_mode = bool(st and st["L2"]) or "g" in self.keys
+        if not st:
+            self.thr = 0.0
+            if "g" in self.keys:                           # คีย์บอร์ด: G ค้าง = โหมดเครื่องยิง, IJKL = เล็ง
+                ks = self.keys
+                self._aim((1 if "j" in ks else 0) - (1 if "l" in ks else 0),
+                          (1 if "i" in ks else 0) - (1 if "k" in ks else 0), dt)
+            return
+        new = self.pad.edges.pressed(st)
+        if "triangle" in new:
+            self.cycle_view()
+        if "options" in new:
+            self.reset()
+        if "square" in new:
+            self.fpv_look[:] = [0.0, math.radians(-8)]
+        if "R2" in new:
+            self.fire()
+        # ✕ = เพิ่มความเร็ว 1 ระดับ (สูงสุด 4) · ไม่กด = คงระดับเดิม
+        if "cross" in new and self.speed_level < SPEED_LEVELS:
+            self.speed_level += 1
+            self._say(L(f"ความเร็วระดับ {self.speed_level}/{SPEED_LEVELS}",
+                        f"Speed level {self.speed_level}/{SPEED_LEVELS}"), 1.2)
+        # ○ = หยุดทันที กลับระดับ 1 และไม่ขยับจนกว่าจะปล่อย L1/R1
+        if "circle" in new:
+            self.stop_auto(quiet=True)
+            rb.vL = rb.vR = rb.vy = 0.0
+            self.speed_level, self.pad_hold = 1, True
+            self._say(L("หยุด", "Stop"), 1.2)
+        if self.pad_hold and not (st["L1"] or st["R1"]):
+            self.pad_hold = False
+        # L1 ค้าง = เดินหน้า · R1 ค้าง = ถอยหลัง · ปล่อย = หยุด
+        k = self.speed_level / SPEED_LEVELS
+        if self.pad_hold or st["L1"] == st["R1"]:
+            self.thr = 0.0
+        else:
+            self.thr = k if st["L1"] else -k
+        if rb.has_flipper and (st["up"] or st["down"]):
+            self.flip_var.set(clamp(self.flip_var.get() + 45 * dt * (1 if st["up"] else -1), 0, 90))
+        turn = side = 0.0
+        if self.launcher_mode:
+            self._aim(-st.rx, st.ry, dt)                   # โหมดเครื่องยิง: อนาล็อกขวา = เล็ง
+        elif rb.kind == "mecanum":
+            turn = -st.rx
+        elif st.rx or st.ry:                               # โหมดขับ: อนาล็อกขวา = หมุนกล้องบนหุ่นยนต์
+            if self.view.get() != VIEWS[1]:
+                self.view.set(VIEWS[1])
+            self.fpv_look[0] = clamp(self.fpv_look[0] - st.rx * CAM_RATE * dt, -CAM_LIMIT, CAM_LIMIT)
+            self.fpv_look[1] = clamp(self.fpv_look[1] + st.ry * CAM_RATE * dt, -CAM_LIMIT, CAM_LIMIT)
+        if rb.kind == "mecanum":
+            side = -st.lx
+        else:
+            turn = -st.lx
+        if self.pad_hold:
+            turn = side = 0.0
+        if self.thr or turn or side:
+            self.pad_cmd = (self.thr, turn, side)
+
+    def btn(self, name):
+        """ชื่อปุ่มตามจอยที่เลือก (auto: ตามจอยที่เจอ — XInput = ชื่อแบบ Xbox)"""
+        style = self.pad_style
+        if style == "auto":
+            style = "xbox" if getattr(self.pad, "kind", None) == "xinput" else "ps4"
+        return gamepad.label(name, style)
+
+    def _pad_help_text(self):
+        style = self.pad_style if self.pad_style != "auto" else "ps4"
+        txt = gamepad.fmt(PAD_HELP[i18n.get_lang() if i18n.get_lang() in PAD_HELP else "th"], style)
+        if self.pad_style == "auto":
+            txt += L("\n(อัตโนมัติ: แสดงชื่อปุ่มแบบ PS4 · จอย Xbox: LB/RB/LT/RT แทน L1/R1/L2/R2)",
+                     "\n(Auto: PS4 names shown · Xbox pad: LB/RB/LT/RT instead of L1/R1/L2/R2)")
+        self.pad_help.config(text=txt)
+
+    def set_pad_style(self, style):
+        """เลือกชนิดจอย (PS4 / Xbox / อัตโนมัติ) — จำไว้ใช้ครั้งถัดไป"""
+        self.pad_style = style if style in gamepad.STYLES else "auto"
+        if self.pad:
+            self.pad.set_style(self.pad_style)
+        save_pad_style(self.pad_style)
+        if self.pad_style_cb.current() != gamepad.STYLES.index(self.pad_style):
+            self.pad_style_cb.current(gamepad.STYLES.index(self.pad_style))
+        self._pad_help_text()
+
+    def _aim(self, pan, tilt, dt):
+        a = self.robot.aim
+        a[0] = clamp(a[0] + pan * AIM_RATE * dt, -AIM_PAN, AIM_PAN)
+        a[1] = clamp(a[1] + tilt * AIM_RATE * dt, *AIM_TILT)
 
     # ------------------------------------------------------------ input
     def _key(self, e):
@@ -1192,6 +1520,9 @@ class Sim3D(tk.Toplevel):
             self.reset()
         elif k == "v":
             self.cycle_view()
+        elif k == "f":
+            self.launcher_mode = "g" in self.keys or bool(self.pad_state and self.pad_state["L2"])
+            self.fire()
         elif k == "space":
             self.stop_auto(quiet=True)
             self.robot.vL = self.robot.vR = self.robot.vy = 0.0
@@ -1240,6 +1571,8 @@ class Sim3D(tk.Toplevel):
                 self.flip_var.set(clamp(self.flip_var.get() + 1.5 * qe, 0, 90))
         if not fwd and not turn and not side:
             fwd, turn = self.btn_cmd
+        if not fwd and not turn and not side and self.pad_cmd:
+            fwd, turn, side = self.pad_cmd
         if not fwd and not turn and not side and self.phone:
             pc = self.phone.command()           # None = ไม่มีมือถือ หรือขาดการเชื่อมต่อ -> หยุด
             if pc:
@@ -1428,6 +1761,9 @@ class Sim3D(tk.Toplevel):
     def loop(self):
         if not self.running:
             return
+        if not self.visible:                   # ซ่อนอยู่ในโปรแกรมรวม
+            self.after(appbase.HIDDEN_MS, self.loop)
+            return
         try:
             self._frame()
         except Exception:                      # ห้ามให้ loop หยุด มิฉะนั้นภาพค้างและบังคับไม่ได้
@@ -1443,6 +1779,8 @@ class Sim3D(tk.Toplevel):
     def _cam_keys(self, dt):
         """J/L = หันกล้องซ้าย/ขวา, I/K = เงย/ก้ม (กดค้าง) หรือจอยกล้องบนมือถือ จำกัด ±30°"""
         ks = self.keys
+        if "g" in ks:                              # G ค้าง: IJKL ใช้เล็งเครื่องยิงแทน
+            return
         pan = (1 if "j" in ks else 0) - (1 if "l" in ks else 0)
         tilt = (1 if "i" in ks else 0) - (1 if "k" in ks else 0)
         pc = self.phone.command() if self.phone and not (pan or tilt) else None
@@ -1457,6 +1795,7 @@ class Sim3D(tk.Toplevel):
 
     def _frame(self):
         self._phone_frame()
+        self._pad_frame(4 * self.DT)
         self._cam_keys(4 * self.DT)
         rb = self.robot
         if not self.runner:
@@ -1474,6 +1813,7 @@ class Sim3D(tk.Toplevel):
                         break
         if self.runner:
             self.flip_var.set(rb.flipper)
+        self._shots_step(4 * self.DT)
         self.draw()
         self.update_telemetry()
 
@@ -1583,7 +1923,13 @@ class Sim3D(tk.Toplevel):
         light = norm((0.4, 0.6, 1.0))
         polys = []
         world_faces = self.scen.world.faces()
-        for i, (poly, color) in enumerate(world_faces + rb.faces()):
+        tgt_faces = []
+        for tg in self.targets:
+            h = TARGET_SIZE * (0.35 if tg["hit"] else 1.0)          # โดนแล้ว = ล้มลง สีเทา
+            col = "#8c959f" if tg["hit"] else "#cf222e"
+            hs = TARGET_SIZE / 2
+            tgt_faces += box(tg["x"] - hs, tg["x"] + hs, tg["y"] - hs, tg["y"] + hs, tg["z"], tg["z"] + h, col)
+        for i, (poly, color) in enumerate(world_faces + tgt_faces + rb.faces()):
             pp = proj_poly(poly)
             if not pp:
                 continue
@@ -1610,6 +1956,33 @@ class Sim3D(tk.Toplevel):
             p = proj((x, y, z))
             if p:
                 cv.create_text(p[0], p[1], text=text, font=FONT_B, fill="#24292f")
+
+        for k, tg in enumerate(self.targets, 1):                 # ป้ายเป้า
+            p = proj((tg["x"], tg["y"], tg["z"] + TARGET_SIZE + 0.15))
+            if p:
+                cv.create_text(p[0], p[1], text=L(f"เป้า {k}", f"Target {k}") + (" ✔" if tg["hit"] else ""), font=FONT_B,
+                               fill=GREY if tg["hit"] else RED)
+        for sh in self.shots:                                    # กระสุน
+            p = proj(sh["p"])
+            if p:
+                r_ = max(2.0, min(8.0, f * 0.035 / p[2]))
+                cv.create_oval(p[0] - r_, p[1] - r_, p[0] + r_, p[1] + r_, fill=ORANGE, outline="#24292f")
+        for im in self.impacts:                                  # จุดตก / จุดโดน
+            p = proj(im["p"])
+            if p:
+                r_ = 6 + 30 * im["t"]
+                cv.create_oval(p[0] - r_, p[1] - r_ * 0.5, p[0] + r_, p[1] + r_ * 0.5,
+                               outline=GREEN if im["hit"] else ORANGE, width=2)
+        if self.launcher_mode:                                   # เส้นเล็ง + จุดตก
+            tp = [proj(q) for q in self.trajectory()]
+            pts = [c for q in tp if q for c in q[:2]]
+            if len(pts) >= 4:
+                cv.create_line(*pts, fill=RED, width=2, dash=(6, 4))
+            if tp and tp[-1]:
+                x_, y_ = tp[-1][:2]
+                cv.create_oval(x_ - 12, y_ - 7, x_ + 12, y_ + 7, outline=RED, width=2)
+                cv.create_line(x_ - 18, y_, x_ + 18, y_, fill=RED)
+                cv.create_line(x_, y_ - 12, x_, y_ + 12, fill=RED)
 
         if fpv:
             cx, cy = W / 2, H / 2
@@ -1638,6 +2011,33 @@ class Sim3D(tk.Toplevel):
         soc = max(0.0, 1 - rb.used_wh / (rb.batt_wh * rb.req.dod)) * 100
         hud = (f"{v:.2f} m/s   เอียง {math.degrees(rb.pitch):.0f}°   แรงบิด {load:.0f}%   "
                f"แบต {soc:.0f}%   พื้น: {rb.surface}")
+        pan, tilt = (math.degrees(a) for a in rb.aim)
+        b2 = self.btn("L2")
+        nhit = sum(t['hit'] for t in self.targets)
+        if i18n.get_lang() == "en":
+            mode = f"launcher (holding {b2})" if self.launcher_mode else "drive"
+            lh = (f"Mode: {mode}   aim {pan:+.0f}° / elevation {tilt:+.0f}°   ammo {self.ammo}/{AMMO}   "
+                  f"targets {nhit}/{len(self.targets)}")
+            if self.pad_state:
+                lh += f"   speed level {self.speed_level}/{SPEED_LEVELS} ({self.speed_level * 100 // SPEED_LEVELS}%)"
+        else:
+            mode = f"เครื่องยิง ({b2} ค้าง)" if self.launcher_mode else "ขับ"
+            lh = (f"โหมด: {mode}   เล็ง {pan:+.0f}° / เงย {tilt:+.0f}°   กระสุน {self.ammo}/{AMMO}   "
+                  f"เป้า {nhit}/{len(self.targets)}")
+            if self.pad_state:
+                lh += f"   ความเร็วระดับ {self.speed_level}/{SPEED_LEVELS} ({self.speed_level * 100 // SPEED_LEVELS}%)"
+        tid = cv.create_text(14, H - 48, anchor="w", text=lh, font=FONT_B,
+                             fill=RED if self.launcher_mode else "#24292f")
+        x0, y0, x1, y1 = cv.bbox(tid)
+        rid = cv.create_rectangle(x0 - 6, y0 - 3, x1 + 6, y1 + 3, fill="#fff8e1" if self.launcher_mode else "white",
+                                  outline="#d0d7de")
+        cv.tag_raise(tid, rid)
+        if self.msg[0] and time.monotonic() < self.msg[1]:
+            mid = cv.create_text(W / 2, 70, text=self.msg[0], font=("Leelawadee UI", 13, "bold"), fill="#ffffff")
+            x0, y0, x1, y1 = cv.bbox(mid)
+            bg = cv.create_rectangle(x0 - 12, y0 - 6, x1 + 12, y1 + 6, outline="",
+                                     fill=GREEN if ("โดน" in self.msg[0] or "hit" in self.msg[0]) else "#24292f")
+            cv.tag_raise(mid, bg)
         cv.create_rectangle(8, H - 34, 16 + 7.2 * len(hud), H - 8, fill="white", outline="#d0d7de")
         cv.create_text(14, H - 21, anchor="w", text=hud, font=FONT_B,
                        fill=GREEN if rb.status in ("ปกติ", "พร้อม") else RED)
