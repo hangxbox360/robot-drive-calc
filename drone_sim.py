@@ -668,7 +668,7 @@ class DroneApp(appbase.AppWindow):
               (1 if "right" in ks else 0) - (1 if "left" in ks else 0))
         if "prior" in ks or "next" in ks:
             d.gimbal = max(math.radians(-90), min(0.0, d.gimbal + (1 if "prior" in ks else -1) * math.radians(50) * dt))
-        st = self.pad.read() if self.pad else None
+        st = gamepad.read_page(self)
         self.pad_state = st
         if not st:
             self._csc = 0.0
@@ -705,6 +705,7 @@ class DroneApp(appbase.AppWindow):
         if not self.running:
             return
         if not self.visible:                       # ซ่อนอยู่ในโปรแกรมรวม
+            self.pad_wait = True
             self.after(appbase.HIDDEN_MS, self.loop)
             return
         try:

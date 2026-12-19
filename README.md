@@ -94,7 +94,7 @@ The frame model leaves out welds, bolts, holes, fatigue and buckling. Check a re
 | `design_form.py` | Input form shared by the arm and radio design pages |
 | `comm_signal.py` | Radio models and signal waveform simulation |
 | `mission_levels.py`, `arm_levels.py`, `training_log.py` | Training levels and saved results (`~/.drive_sim_training.json`) |
-| `test_studio.py` | 25 tests for the files above |
+| `test_studio.py` | 26 tests for the files above |
 
 ---
 
@@ -116,7 +116,7 @@ The frame model leaves out welds, bolts, holes, fatigue and buckling. Check a re
 | `arm_sim.py` | EOD manipulator 3D: FK, IK, payload vs reach, pick-and-place with the gamepad |
 | `firing_sim.py` | Firing-circuit **safety-procedure** trainer: key → ARM → FIRE, interlocks, two-person rule (pp. 78–82) |
 | `mission_sim.py` | Timed, scored field mission that combines all of the above (course days 24–25) |
-| `test_drive.py` | Automated test suite (110 tests; includes `test_sims.py` and `test_studio.py`) |
+| `test_drive.py` | Automated test suite (111 tests; includes `test_sims.py` and `test_studio.py`) |
 | `test_sims.py` | Tests for the five course simulators and the real-pad trigger fix (24 tests, can run on its own) |
 | `run_gui.bat`, `run_math.bat`, `run_drone.bat`, `run_power.bat`, `run_comm.bat`, `run_arm.bat`, `run_firing.bat`, `run_mission.bat` | Double-click launchers (Windows) |
 | `คู่มือระบบขับเคลื่อนหุ่นยนต์.pdf` | Printable user guide in Thai (source: `docs/guide.html`) |
@@ -517,7 +517,7 @@ Course exercise parameters (65 kg, r = 0.1 m, 30:1 gearbox, 2 × 150 W motors, 1
 python test_drive.py
 ```
 
-110 tests (61 for the earlier programs + 24 in `test_sims.py` + 25 in `test_studio.py`):
+111 tests (61 for the earlier programs + 24 in `test_sims.py` + 26 in `test_studio.py`):
 - **Calculations (7):** against hand calculations (330.1 N, 24.75 N·m, 95.5 rpm, 31.3–52.4, 6.28 km/h, …)
 - **Scenarios (23):** each drive type × scenario gives the expected outcome, including the `θ_max` slope limits
 - **Limits (2):** narrow passage vs. width, maximum step height
@@ -573,7 +573,7 @@ python test_drive.py
   - every simulator: every menu opens, Options/Share and the D-pad work, side-panel text wraps, Xbox names, English has no Thai; the watermark check stops all six new files
   - real PS4 pad: right after plugging in, Windows reports the L2/R2 axes at 0.5; this must not count as pressed
 
-Latest results: **110/110 passed** (2026-12-19, `python test_drive.py`).
+Latest results: **111/111 passed** (2026-12-19, `python test_drive.py`).
 Run them after every code change.
 
 ## 9. Code structure

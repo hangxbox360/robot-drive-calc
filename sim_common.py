@@ -550,7 +550,7 @@ class SimApp(appbase.AppWindow):
     def read_ctl(self):
         """รวมจอย + คีย์บอร์ด → Ctl (ปุ่มที่เพิ่งกดอยู่ใน ctl.new)"""
         ks = self.keys
-        st = self.pad.read() if self.pad else None
+        st = gamepad.read_page(self)
         self.pad_state = st
         kb = {b for k, b in KEY_BUTTONS.items() if k in ks}
         kb |= {d for d in ("up", "down", "left", "right") if d in ks}
@@ -571,6 +571,7 @@ class SimApp(appbase.AppWindow):
         if not self.running:
             return
         if not self.visible:                       # ซ่อนอยู่ในโปรแกรมรวม: หยุดเวลาและไม่รับจอย
+            self.pad_wait = True
             self._after = self.after(appbase.HIDDEN_MS, self.loop)
             return
         try:

@@ -554,6 +554,71 @@ def register(test):
             else:
                 raise AssertionError(f"ต้องแจ้งข้อผิดพลาด: {bad[:30]}")
 
+    # ------------------------------------------------------------ จอยในโปรแกรมรวม
+    @test("จอยในโปรแกรมรวม: อ่านเฉพาะหน้าที่เปิด · ปุ่มที่ค้างมาจากหน้าอื่นไม่ทำให้ยิง/เดินหน้า/ขึ้นบินเอง · ปล่อยแล้วใช้ได้ปกติ")
+    def _():
+        import time
+
+        import gamepad
+        import robot_studio as rs
+        reads = set()
+
+        class Shared(gamepad.FakePad):
+            state_now = gamepad.PadState()
+
+            def read(self):
+                reads.add(id(self))
+                return Shared.state_now
+
+        def put(**kw):
+            Shared.state_now = gamepad.PadState(name="FakePad", **kw)
+
+        def pump(sec):
+            end = time.monotonic() + sec
+            while time.monotonic() < end:
+                app.update()
+                time.sleep(0.004)
+        app = rs.Studio()
+        try:
+            names = ("drive3d", "drone", "power", "comm", "arm", "firing", "mission")
+            for key in names:
+                app.show(key)
+                app.pages[key].pad = Shared()
+                app.update()
+            for key in names:
+                app.show(key)
+                pump(0.3)
+                reads.clear()
+                pump(0.15)
+                assert reads == {id(app.pages[key].pad)}, f"{key}: หน้าอื่นยังอ่านจอย"
+            sim, drone = app.pages["drive3d"], app.pages["drone"]
+            ammo = sim.ammo
+            put(l2=1, r2=1, buttons=["L1"])                # ค้างทุกอย่างไว้ก่อนเปิดหน้า
+            app.show("drive3d")
+            pump(0.4)
+            assert sim.ammo == ammo and sim.thr == 0, "ปุ่มที่ค้างมาจากหน้าอื่นต้องไม่มีผล"
+            put()
+            pump(0.15)
+            put(buttons=["L1"])
+            pump(0.2)
+            assert sim.thr > 0, "ปล่อยแล้วกดใหม่ต้องเดินหน้า"
+            put(l2=1)
+            pump(0.15)
+            put(l2=1, r2=1)
+            pump(0.15)
+            assert sim.ammo == ammo - 1, "ปล่อยแล้วกดใหม่ต้องยิงได้"
+            put(buttons=["triangle"])
+            app.show("drone")
+            pump(0.4)
+            assert drone.drone.landed and not drone.drone.armed, "△ ค้างมาจากหน้าอื่น โดรนต้องไม่ขึ้นบิน"
+            put()
+            pump(0.15)
+            put(buttons=["triangle"])
+            pump(0.3)
+            assert drone.drone.armed, "ปล่อยแล้วกด △ ใหม่ต้องขึ้นบิน"
+        finally:
+            app._close()
+
     # ------------------------------------------------------------ ออกแบบลิงก์วิทยุ
     @test("ลิงก์วิทยุ: ความไว/ขอบฟ้า/เผื่อเงาตรงค่าคำนวณมือ · พื้นดิน P.526 ตรงสูตรสองเส้นทาง · Jakes ตรงการรวมเชิงตัวเลข")
     def _():

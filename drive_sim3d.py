@@ -1381,7 +1381,7 @@ class Sim3D(appbase.ChildWindow):
     # ------------------------------------------------------------ จอยเกม
     def _pad_frame(self, dt):
         """อ่านจอยเกมหนึ่งครั้งต่อเฟรม: L1 เดินหน้า, R1 ถอย, ✕ ระดับความเร็ว, ○ หยุด, เลี้ยว, เครื่องยิง"""
-        st = self.pad.read() if self.pad else None
+        st = gamepad.read_page(self)
         self.pad_state = st
         txt = (L(f"เชื่อมต่อแล้ว: {st.name}", f"Connected: {st.name}") if st
                else L("ไม่พบจอย (เสียบจอยแล้วรอ 2 วินาที)", "No gamepad found (plug it in and wait 2 s)"))
@@ -1762,6 +1762,7 @@ class Sim3D(appbase.ChildWindow):
         if not self.running:
             return
         if not self.visible:                   # ซ่อนอยู่ในโปรแกรมรวม
+            self.pad_wait = True
             self.after(appbase.HIDDEN_MS, self.loop)
             return
         try:

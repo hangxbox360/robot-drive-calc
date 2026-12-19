@@ -256,6 +256,17 @@ class Gamepad:
         return None
 
 
+def read_page(page):
+    """อ่านจอยของหน้าใน Robot Studio: หน้าที่เพิ่งกลับมาแสดงไม่รับคำสั่งจนกว่าจะปล่อยทุกปุ่มก่อน
+    (กันปุ่มที่กดค้างมาจากหน้าอื่นทำให้ยิง เดินหน้า หรือขึ้นบินเอง)"""
+    st = page.pad.read() if page.pad else None
+    if st and getattr(page, "pad_wait", False):
+        if st.buttons:
+            return PadState(name=st.name)
+        page.pad_wait = False
+    return st
+
+
 class FakePad:
     """จอยจำลองสำหรับทดสอบอัตโนมัติ: ตั้งค่า state เองแล้วโปรแกรมอ่านเหมือนจอยจริง"""
 
