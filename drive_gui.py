@@ -68,8 +68,6 @@ class App(appbase.AppWindow):
         self.geometry(f"{min(1280, sw - 20)}x{min(800, sh - 90)}+5+5")
         self.minsize(1100, 700)
         self.option_add("*Font", FONT)
-        style = ttk.Style(self)
-        style.configure("TLabelframe.Label", font=FONT_B)
 
         self.vars = {}
         self.drive = tk.StringVar(value="wheel")

@@ -8,19 +8,21 @@ robot_studio.py — โปรแกรมรวม: ออกแบบ คำน
 เพิ่มหน้าใหม่: เขียนฟังก์ชันที่สร้างและคืนหน้าต่าง (AppWindow / ChildWindow ใน appbase.py)
 """
 import sys
+import time
 import tkinter as tk
 import traceback
 from tkinter import ttk
 
 import appbase
 import i18n
+import page_help
+import theme
 import watermark
 WM = watermark.require("ffc4630ae4941800cd845021")
 
 i18n.install()
 FONT = ("Leelawadee UI", 10)
 FONT_B = ("Leelawadee UI", 10, "bold")
-NAV_BG, NAV_ON, NAV_FG, NAV_DIM = "#0d1b2a", "#1f6feb", "#e6edf3", "#8b9bb0"
 
 PAGES = {}                    # key -> (ชื่อ, กลุ่ม, ฟังก์ชันสร้างหน้า)
 
@@ -35,6 +37,12 @@ def page(key, title, group):
 
 # ---------------------------------------------------------------- หน้าต่าง ๆ
 G_DESIGN, G_DRIVE, G_SYSTEM, G_MISSION = "ออกแบบ", "ขับทดสอบ", "ระบบย่อย", "ภารกิจ"
+
+
+@page("home", "🏠 หน้าแรก", None)
+def page_home(shell, state):
+    from home_view import HomePage
+    return HomePage(state, shell.open_task)
 
 
 @page("design", "📐 คำนวณและเปรียบเทียบ", G_DESIGN)
@@ -124,7 +132,7 @@ NEEDS = {"drive3d": "design"}                     # หน้าที่ต้�
 
 # ---------------------------------------------------------------- หน้าต่างหลัก
 class Studio(tk.Tk):
-    def __init__(self, state=None, start="design"):
+    def __init__(self, state=None, start="home"):
         super().__init__()
         state = state or {}
         self.restart = None
@@ -136,31 +144,100 @@ class Studio(tk.Tk):
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         self.geometry(f"{min(1700, sw - 16)}x{min(960, sh - 80)}+0+0")
         self.minsize(1180, 700)
-        self.option_add("*Font", FONT)
-        self._build_nav()
+        theme.apply(self, FONT)
+        self.c = theme.colors()
+        self.help = None
+        with theme.raw():
+            self._build_bar()
+            self._build_nav()
         self.body = ttk.Frame(self)
         self.body.pack(side="left", fill="both", expand=True)
         self.protocol("WM_DELETE_WINDOW", self._close)
+        for key, fn in (("<F1>", self.toggle_help), ("<F2>", lambda: self.show("home")), ("<F9>", self.toggle_theme),
+                        ("<F10>", self.toggle_nav), ("<F11>", self.toggle_full), ("<Escape>", self._escape)):
+            self.bind(key, lambda e, f=fn: (f(), "break")[1])
+        if state.get("full"):
+            self.attributes("-fullscreen", True)
         self.show(state.get("key", start))
+        self._clock()
+
+    # ------------------------------------------------------------ แถบด้านบน
+    def _build_bar(self):
+        """ชื่อหน้า · เวลา · ปุ่มที่ใช้บ่อย (บอกปุ่มลัดไว้บนปุ่ม)"""
+        c = self.c
+        bar = self.bar = tk.Frame(self, bg=c["bar"])
+        bar.pack(side="top", fill="x")
+        self.head = tk.Label(bar, bg=c["bar"], fg=c["bar_text"], font=("Leelawadee UI", 14, "bold"), anchor="w", padx=14)
+        self.head.pack(side="left")
+        self.tools = {}
+        for key, text, fn in (("lang", i18n.toggle_label(), self.toggle_lang), ("full", "⛶ เต็มจอ  F11", self.toggle_full),
+                              ("theme", "☀ กลางวัน  F9" if theme.get_mode() == "night" else "🌙 กลางคืน  F9", self.toggle_theme),
+                              ("help", "❔ วิธีใช้  F1", self.toggle_help)):
+            b = self.tools[key] = tk.Button(bar, text=text, command=fn, bd=0, takefocus=0, padx=12, pady=8, bg=c["bar"],
+                                            fg=c["bar_text"], activebackground=c["bar_on"], activeforeground="#ffffff")
+            b.pack(side="right", fill="y")
+        self.clock = tk.Label(bar, bg=c["bar"], fg=c["bar_dim"], font=("Consolas", 13, "bold"), padx=12)
+        self.clock.pack(side="right")
+
+    def _clock(self):
+        """นาฬิกา 24 ชม."""
+        self.clock.config(text=time.strftime("%H:%M:%S"))
+        self.after(1000, self._clock)
+
+    def toggle_full(self):
+        self.attributes("-fullscreen", not self.attributes("-fullscreen"))
+
+    def _escape(self):
+        """Esc: ปิดคู่มือก่อน ถ้าไม่มีจึงออกจากเต็มจอ"""
+        if self.help:
+            self.toggle_help()
+        elif self.attributes("-fullscreen"):
+            self.toggle_full()
+
+    def toggle_help(self):
+        """เปิด/ปิดคู่มือย่อของหน้าปัจจุบัน"""
+        if self.help:
+            self.help.destroy()
+            self.help = None
+        elif self.key in page_help.HELP:
+            self.help = page_help.HelpOverlay(self.body, self.key, self.toggle_help)
+
+    def toggle_theme(self):
+        """สลับกลางวัน/กลางคืน แล้วสร้างทุกหน้าใหม่ด้วยค่าเดิม"""
+        theme.set_mode("day" if theme.get_mode() == "night" else "night")
+        self._rebuild()
+
+    def open_task(self, key, level=None):
+        """เปิดหน้าจากหน้าแรก · level = ดัชนีด่านที่ต้องการเริ่ม"""
+        self.show(key)
+        pg = self.pages.get(key)
+        if level is None or pg is None or self.key != key:
+            return
+        if key == "drone":
+            pg.set_level(level)
+        else:                                          # แบบจำลองที่ใช้ sim_common: เปิดเมนูฉากสดแล้วเลือกด่าน
+            menu, field = {"mission": ("mission", "layout"), "arm": ("pick", "level")}[key]
+            pg.select(menu)
+            pg.set_value(field, level)
 
     # ------------------------------------------------------------ เมนูด้านซ้าย
     def _build_nav(self):
-        self.nav = tk.Frame(self, bg=NAV_BG)
+        c = self.c
+        self.nav = tk.Frame(self, bg=c["bar"])
         self.nav.pack(side="left", fill="y")
 
         def button(master, text, command, **kw):
-            return tk.Button(master, text=text, command=command, bd=0, takefocus=0, bg=NAV_BG,
-                             activebackground=NAV_ON, activeforeground="white", **{"fg": NAV_FG, **kw})
+            return tk.Button(master, text=text, command=command, bd=0, takefocus=0, bg=c["bar"],
+                             activebackground=c["bar_on"], activeforeground="#ffffff", **{"fg": c["bar_text"], **kw})
         button(self.nav, "☰", self.toggle_nav, font=("Segoe UI", 13), anchor="w", padx=12).pack(fill="x")
         group = None
         for key, (title, g, _fn) in PAGES.items():
             if g != group:
                 group = g
-                tk.Label(self.nav, text=g, bg=NAV_BG, fg=NAV_DIM, anchor="w", padx=10).pack(fill="x", pady=(8, 0))
-            self.buttons[key] = button(self.nav, title, lambda k=key: self.show(k), anchor="w", padx=12, pady=6)
+                tk.Label(self.nav, text=g, bg=c["bar"], fg=c["bar_dim"], anchor="w", padx=10).pack(fill="x", pady=(6, 0))
+            self.buttons[key] = button(self.nav, title, lambda k=key: self.show(k), anchor="w", padx=12, pady=6,
+                                       font=("Leelawadee UI", 11))
             self.buttons[key].pack(fill="x")
-        self.lang_btn = button(self.nav, i18n.toggle_label(), self.toggle_lang, fg=NAV_DIM)
-        self.lang_btn.pack(side="bottom", fill="x", pady=8)
         self.nav_open = True
 
     def toggle_nav(self):
@@ -169,7 +246,6 @@ class Studio(tk.Tk):
         for key, b in self.buttons.items():
             title = PAGES[key][0]
             b.config(text=title if self.nav_open else title.split()[0])
-        self.lang_btn.config(text=i18n.toggle_label() if self.nav_open else "🌐")
 
     # ------------------------------------------------------------ หน้า
     def page(self, key):
@@ -181,11 +257,26 @@ class Studio(tk.Tk):
             build = PAGES[key][2]
             self.pages[key] = appbase.embed(self.hosts[key], lambda: build(self, self.states.get(key)))
             self.states.pop(key, None)
+            self._hide_lang(self.pages[key])
         return self.pages[key]
+
+    @staticmethod
+    def _hide_lang(pg):
+        """ซ่อนปุ่มภาษาของแต่ละหน้า (มีที่แถบบนแล้ว) เพื่อคืนพื้นที่ให้เนื้อหา"""
+        todo = [pg]
+        while todo:
+            w = todo.pop()
+            todo += w.winfo_children()
+            if w.winfo_class() == "TButton" and str(w.cget("text")) == i18n.toggle_label() and w.winfo_manager() == "pack":
+                w.pack_forget()
+                if not w.master.pack_slaves():
+                    w.master.pack_forget()             # แถวที่ว่างแล้ว
 
     def show(self, key):
         """เปิดหน้า key และซ่อนหน้าเดิม"""
-        key = key if key in PAGES else "design"
+        key = key if key in PAGES else "home"
+        if self.help:
+            self.toggle_help()
         try:
             pg = self.page(key)
         except Exception:                              # noqa: BLE001 — หน้าเดียวเสียต้องไม่ปิดทั้งโปรแกรม
@@ -196,15 +287,21 @@ class Studio(tk.Tk):
             keys = getattr(self.pages[self.key], "keys", None)
             if isinstance(keys, set):
                 keys.clear()                           # ปุ่มที่กดค้างตอนเปลี่ยนหน้า
-            self.buttons[self.key].config(bg=NAV_BG)
+            self._mark(self.key, False)
         self.key = key
         self.hosts[key].pack(fill="both", expand=True)
-        self.buttons[key].config(bg=NAV_ON)
+        self._mark(key, True)
+        self.head.config(text=PAGES[key][0])
         if key == "drive3d":
             self.sync_drive3d(pg)
-        if key == "training":
+        if key in ("training", "home"):
             pg.refresh()
         (getattr(pg, "cv", None) or getattr(pg, "canvas", None) or pg).focus_set()
+
+    def _mark(self, key, on):
+        """เน้นปุ่มของหน้าที่เปิดอยู่"""
+        with theme.raw():
+            self.buttons[key].config(bg=self.c["bar_on" if on else "bar"])
 
     def _page_failed(self, key, msg):
         from tkinter import messagebox
@@ -224,10 +321,15 @@ class Studio(tk.Tk):
 
     # ------------------------------------------------------------ ภาษา / ปิด
     def toggle_lang(self):
-        """เก็บค่าของทุกหน้า แล้วสร้างใหม่อีกภาษา"""
-        pages = {**self.states, **{k: p.export_state() for k, p in self.pages.items()}}
-        self.restart = {"key": self.key, "pages": pages, "synced": self.synced}
+        """สลับ ไทย/English แล้วสร้างทุกหน้าใหม่ด้วยค่าเดิม"""
         i18n.set_lang("th" if i18n.get_lang() == "en" else "en")
+        self._rebuild()
+
+    def _rebuild(self):
+        """เก็บค่าของทุกหน้า แล้วให้ main() สร้างหน้าต่างใหม่"""
+        pages = {**self.states, **{k: p.export_state() for k, p in self.pages.items()}}
+        self.restart = {"key": self.key, "pages": pages, "synced": self.synced,
+                        "full": bool(self.attributes("-fullscreen"))}
         self._close()
 
     def _close(self):
@@ -243,6 +345,8 @@ class Studio(tk.Tk):
 
 i18n.add({
     "โปรแกรมออกแบบและจำลองหุ่นยนต์": "Robot Design & Simulation Studio",
+    "🏠 หน้าแรก": "🏠 Home", "⛶ เต็มจอ  F11": "⛶ Full screen  F11", "☀ กลางวัน  F9": "☀ Day  F9",
+    "🌙 กลางคืน  F9": "🌙 Night  F9", "❔ วิธีใช้  F1": "❔ Help  F1",
     "ออกแบบ": "Design", "ขับทดสอบ": "Drive test", "ระบบย่อย": "Subsystems", "ภารกิจ": "Missions",
     "📐 คำนวณและเปรียบเทียบ": "📐 Calculate & compare", "🧮 คณิตศาสตร์หุ่นยนต์": "🧮 Robot math",
     "🚗 ขับหุ่นยนต์ 3D": "🚗 Drive robot 3D", "🕹 ฝึกบินโดรน (UAV)": "🕹 Fly drone (UAV)",
@@ -256,7 +360,7 @@ i18n.add({
 def main():
     if "--lang" in sys.argv[1:-1]:
         i18n.set_lang(sys.argv[sys.argv.index("--lang") + 1], save=False)
-    start = sys.argv[sys.argv.index("--page") + 1] if "--page" in sys.argv[1:-1] else "design"
+    start = sys.argv[sys.argv.index("--page") + 1] if "--page" in sys.argv[1:-1] else "home"
     state = None
     while True:
         app = Studio(state, start)

@@ -1009,12 +1009,6 @@ class MathApp(appbase.AppWindow):
 
     # ---------------------------------------------------------------- UI
     def _build(self):
-        st = ttk.Style(self)
-        try:
-            st.theme_use("vista")
-        except tk.TclError:
-            pass
-        st.configure(".", font=FONT)
         left = ttk.Frame(self, padding=(8, 6))
         left.pack(side="left", fill="y")
         top = ttk.Frame(left)
@@ -1024,7 +1018,7 @@ class MathApp(appbase.AppWindow):
         self._build_menubar()
         # รายการเมนูแบ่งกลุ่ม: แถวหัวกลุ่ม (None) + แถวเมนู (key)
         self.rows = []
-        self.lst = tk.Listbox(left, height=len(TOPICS) + len(GROUPS), font=FONT, activestyle="none",
+        self.lst = tk.Listbox(left, height=11 if self.embedded else len(TOPICS) + len(GROUPS), font=FONT, activestyle="none",
                               exportselection=False, selectbackground="#0969da", width=44)
         n = 0
         for g in GROUPS:

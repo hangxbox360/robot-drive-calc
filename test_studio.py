@@ -478,7 +478,7 @@ def register(test):
             for _i in range(40):
                 for key, _l, lo, hi, _s, ch in ad.FIELDS:
                     app.vars[key].set(str(rng.randint(lo, hi)) if ch else f"{rng.choice((lo, hi, rng.uniform(lo, hi))):.3f}")
-                app.tabs.select(rng.randrange(5))
+                app.tabs.select(rng.randrange(6))
                 app.recalc()
                 app.update()
             last = app.design()
@@ -487,6 +487,38 @@ def register(test):
             assert not errors, errors[:3]
         finally:
             app.destroy()
+
+    @test("Heatmap จุดเสี่ยง: ดึงด้านบนเมื่อแขนยื่น · จุดร้อนตรง FEM · น้ำหนักที่ครากเป็นจุดเปลี่ยนจริง · หักหลังคราก")
+    def _():
+        from dataclasses import replace
+        import arm_design as ad
+        import arm_design_gui as ag
+        for ch in ({}, {"shape": 1, "q1": 40.0, "roll": 10.0}, {"q2": 110.0, "q3": -120.0}, {"payload": 95.0, "q2": 0.0, "q3": 0.0}):
+            a = ad.Analysis(replace(ad.ArmDesign(), **ch))
+            spots = ad.hotspots(a)
+            ts.close(spots[0]["vm"], max(e["mat"].sy * max(vm) / e["mat"].sy for e, _s, vm in a.member()), 1)
+            ts.close(spots[0]["sf"], a.safety()[0], 1e-6)
+            assert [h["used"] for h in spots] == sorted((h["used"] for h in spots), reverse=True)
+            for h in spots:
+                e = a.fr.elems[h["elem"]]
+                at = lambda m: e["sec"].stress(ad.internal(a, h["elem"], h["end"], m))[1]
+                y = h["yield"]
+                assert y == 0 or at(y * 0.999) < e["mat"].sy <= at(y * 1.001)
+                assert h["break"] >= y and (h["used"] >= 100) == (y <= a.d.payload)
+                # ค่ารอบผิวต้องไม่เกินค่าที่ใช้ตัดสิน และยอดสูงสุดต้องเท่ากัน (ท่อกลม)
+                f = ad.internal(a, h["elem"], h["end"], a.d.payload)
+                ring = max(e["sec"].stress_at(f, math.radians(t))[1] for t in range(360))
+                assert ring <= h["vm"] * 1.0001 and (e["sec"].square or ring > h["vm"] * 0.999)
+            # แรงภายในต้องต่อเนื่องระหว่างสองปลายของชิ้น (เครื่องหมายตรงกัน)
+            k = spots[0]["elem"]
+            assert abs(ad.internal(a, k, 0, 5)[0] - ad.internal(a, k, 1, 5)[0]) < 1
+            assert ag.verdict(a, spots)[1] == (ag.RED if min(h["yield"] for h in spots) <= a.d.payload else
+                                                ag.GREEN if spots[0]["sf"] >= a.d.sf_req else ag.ORANGE)
+        a = ad.Analysis(ad.ArmDesign())
+        assert all(h["side"] == "ด้านบน" for h in ad.hotspots(a) if h["at"] is not None), "แขนยื่นยกของ ผิวบนต้องถูกดึง"
+        n, vm = a.fr.elems[ad.hotspots(a)[0]["elem"]]["sec"].stress_at([100, 0, 0, 0, 0, 0], 1.0)
+        assert n > 0 and abs(n - vm) < 1e-6
+        assert all(m.su > m.sy for m in ad.MATERIALS)
 
     @test("Command Window: ไวยากรณ์ MATLAB · ตรงกับผลของแบบ · คำสั่งผิดบอกสาเหตุ · เข้าถึง Python ไม่ได้")
     def _():
@@ -522,6 +554,107 @@ def register(test):
             else:
                 raise AssertionError(f"ต้องแจ้งข้อผิดพลาด: {bad[:30]}")
 
+    # ------------------------------------------------------------ ธีม / หน้าแรก / คู่มือ
+    @test("ธีม: ตัวหนังสือทุกชุดสีต่างจากพื้นอย่างน้อย 4.5:1 ทั้งกลางวันและกลางคืน · แปลงสีแล้วไม่จม")
+    def _():
+        import theme
+        for c in (theme.DAY, theme.NIGHT):
+            for ink, areas in {"text": ("panel", "field", "button", "hover", "tile"), "dim": ("panel", "field", "tile"),
+                               "bar_text": ("bar", "bar_on"), "bar_dim": ("bar",)}.items():
+                for area in areas:
+                    assert theme.contrast(c[ink], c[area]) >= (7 if ink in ("text",) else 4.5), (ink, area, c[ink], c[area])
+            for area in ("accent", "bar_on"):
+                assert theme.contrast("#ffffff", c[area]) >= 4.5, area
+        # สีตัวหนังสือที่โปรแกรมใช้จริง บนพื้นที่แปลงแล้ว
+        inks = ("#000000", "#24292f", "#57606a", "#6e7781", "#1a7f37", "#cf222e", "#0969da", "#bc4c00", "#8250df", "#bf8700")
+        for bg in ("#ffffff", "#f6f8fa", "#eef3f7", "#f0f0f0", "#dafbe1", "#e8efe6", "#cfe3f3", "#f1f3f5"):
+            for ink in inks:
+                got = theme.contrast(theme.night(ink, "ink"), theme.night(bg, "area"))
+                assert got >= 4.5, (ink, bg, round(got, 2))
+        for grey in ("#6e7781", "#57606a", "#8c959f"):
+            assert theme.contrast(theme.day(grey), theme.DAY["panel"]) >= 6, grey
+        assert theme.day("#1a7f37") == "#1a7f37" and theme.day("white") == "white"
+        for same in ("#1a7f37", "#cf222e", "#444c56"):
+            assert theme.night(same, "area") == same, "พื้นสีที่มีความหมายต้องไม่เปลี่ยน"
+
+    @test("หน้าแรก + ธีมกลางคืน: ทุกหน้าเปิดได้ · ปุ่มด่านถัดไปเปิดด่านถูก · F1/Esc · สลับธีมแล้วค่าอยู่ครบ · ไม่มีตัวหนังสือจม")
+    def _():
+        import home_view
+        import page_help
+        import robot_studio as rs
+        import theme
+        import training_log
+        ml = home_view.mission_levels
+        row = {"sim": "mission", "ok": True, "score": 1, "sec": 1, "level": ml.LEVELS[0].name}
+        assert home_view.progress([row], "mission", ml) == (1, len(ml.LEVELS), 1)
+        assert home_view.progress([{**row, "ok": False}], "mission", ml)[2] == 0
+        every = [{**row, "level": lv.name} for lv in ml.LEVELS]
+        assert home_view.progress(every, "mission", ml) == (len(every), len(every), None)
+        assert home_view.progress([], "drone", home_view.drone_levels)[2] == 1, "บินอิสระไม่นับเป็นด่าน"
+        assert set(page_help.HELP) == set(rs.PAGES), "ทุกหน้าต้องมีคู่มือ"
+        assert not [t for steps in page_help.HELP.values() for _th, t in steps if TH.search(t)]
+        assert {k for _h, items in home_view.COLUMNS for k, *_r in items} | {k for k, _t in home_view.MORE} | {"home"} == set(rs.PAGES)
+        errors = []
+        theme.set_mode("day", save=False)
+        app = rs.Studio()
+        try:
+            app._page_failed = lambda key, msg: errors.append(f"{key}: {msg}")
+            app.update()
+            assert app.key == "home"
+            app.open_task("mission", 3)
+            app.open_task("drone", 4)
+            app.open_task("arm", 2)
+            assert app.pages["mission"].values["mission"]["layout"] == 3 and app.pages["drone"].level_i == 4
+            assert app.pages["arm"].values["pick"]["level"] == 2 and app.pages["arm"].key == "pick"
+            app.toggle_help()
+            app.update()
+            assert app.help and app.help.winfo_viewable()
+            app._escape()
+            assert app.help is None
+            app.show("armdesign")                # แถบเลื่อนต้องขยับตามค่า
+            app.update()
+            s = app.pages["armdesign"].model.scales["payload"]
+            xs = []
+            for v in (0, 15, 30):
+                s.set(v)
+                app.update()
+                xs.append(next(x for x in range(0, s.winfo_width(), 2) if "slider" in s.identify(x, s.winfo_height() // 2)))
+            assert xs[0] < xs[1] - 40 < xs[2] - 80, xs
+            app.toggle_theme()
+            state = app.restart
+        finally:
+            if app.pages:
+                app._close()
+        assert theme.get_mode() == "night" and not errors, errors
+        app = rs.Studio(state)
+        try:
+            app.report_callback_exception = lambda *a: errors.append(repr(a[1]))
+            app._page_failed = lambda key, msg: errors.append(f"{key}: {msg}")
+            dim = set()
+            for key in rs.PAGES:
+                app.show(key)
+                for _i in range(4):
+                    app.update()
+                    time.sleep(0.02)
+                todo = [app.pages[key]]
+                while todo:                      # ตัวหนังสือบนพื้น Canvas ต้องไม่เป็นสีดำค่าเริ่มต้น
+                    w = todo.pop()
+                    todo += w.winfo_children()
+                    if w.winfo_class() == "Treeview":
+                        for tag in ("ok", "bad", "best"):
+                            fg, bg = str(w.tag_configure(tag, "foreground")), str(w.tag_configure(tag, "background"))
+                            if fg and theme.contrast(fg, bg or theme.NIGHT["field"]) < 4.5:
+                                dim.add(f"{key}: แถวตาราง {tag} {fg} บน {bg}")
+                    if w.winfo_class() == "Canvas":
+                        dim |= {f"{key}: {w.itemcget(i, 'text')[:30]}" for i in w.find_all()
+                                if w.type(i) == "text" and w.itemcget(i, "fill") in ("black", "#000000")}
+            assert not dim, dim
+            assert app.pages["drone"].level_i == 4 and app.pages["mission"].values["mission"]["layout"] == 3, "ค่าหายหลังสลับธีม"
+            assert not errors, errors
+        finally:
+            app._close()
+            theme.set_mode("day", save=False)
+
     # ------------------------------------------------------------ ผลการฝึก / ลายน้ำ
     @test("ผลการฝึก: สรุปต่อด่านถูก · ไฟล์เสียไม่ล้ม · ส่งออก CSV · เก็บไม่เกิน 500")
     def _():
@@ -551,7 +684,8 @@ def register(test):
         here = os.path.dirname(os.path.abspath(__file__))
         for m in ("appbase", "robot_studio", "design_compare", "compare_view", "model_view", "drone_design",
                   "drone_design_gui", "drone_levels", "mission_levels", "arm_levels", "comm_signal", "training_log",
-                  "frame_fem", "arm_design", "arm_design_gui", "mini_lab"):
+                  "frame_fem", "arm_design", "arm_design_gui", "mini_lab",
+                  "theme", "home_view", "page_help"):
             with open(os.path.join(here, m + ".py"), encoding="utf-8") as f:
                 assert 'watermark.require("ffc4630ae4941800cd845021")' in f.read(), m
 

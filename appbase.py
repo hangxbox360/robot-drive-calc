@@ -12,6 +12,7 @@ appbase.py — หน้าต่างที่ใช้ได้ 2 แบบ: 
 import tkinter as tk
 
 import i18n
+import theme
 import watermark
 WM = watermark.require("ffc4630ae4941800cd845021")
 
@@ -117,6 +118,7 @@ class AppWindow(_Embeddable, tk.Tk):
         host = _take_host()
         if host is None:
             tk.Tk.__init__(self)
+            theme.apply(self)
         else:
             self._init_embedded(host)
         self.restart = None

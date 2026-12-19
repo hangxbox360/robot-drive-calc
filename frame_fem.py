@@ -19,6 +19,7 @@ class Material:
     G: float
     rho: float                                   # kg/m³
     sy: float                                    # ความเค้นคราก Pa
+    su: float = 0.0                              # ความเค้นที่ขาด Pa
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,23 @@ class Section:
         m = abs(my) + abs(mz) if self.square else math.hypot(my, mz)     # ท่อเหลี่ยม: มุมรับสองแกนพร้อมกัน
         sigma = abs(n) / self.A + m * c / self.I
         tau = abs(t) / (2 * (self.od - self.t) ** 2 * self.t) if self.square else abs(t) * c / self.J
+        tau += 2 * math.hypot(vy, vz) / self.A
+        return sigma, math.sqrt(sigma ** 2 + 3 * tau ** 2)
+
+
+    def rim(self, theta):
+        """จุดบนผิวนอกที่มุม theta (0 = ด้าน z, 90° = ด้าน y) → (y, z) เมตร"""
+        s, c = math.sin(theta), math.cos(theta)
+        r = self.od / 2 / (max(abs(s), abs(c)) if self.square else 1.0)
+        return r * s, r * c
+
+    def stress_at(self, f, theta):
+        """แรงภายในบนหน้าตัด → (ความเค้นตั้งฉาก + ดึง / − อัด, von Mises) ที่ผิวมุม theta
+        ค่าสูงสุดรอบหน้าตัดเท่ากับ stress() (ใช้ความเค้นเฉือนค่าด้านปลอดภัยเดียวกัน)"""
+        n, vy, vz, t, my, mz = f
+        y, z = self.rim(theta)
+        sigma = n / self.A + (my * z - mz * y) / self.I
+        tau = abs(t) / (2 * (self.od - self.t) ** 2 * self.t) if self.square else abs(t) * self.od / 2 / self.J
         tau += 2 * math.hypot(vy, vz) / self.A
         return sigma, math.sqrt(sigma ** 2 + 3 * tau ** 2)
 

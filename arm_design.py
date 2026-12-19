@@ -14,12 +14,12 @@ from dataclasses import asdict, dataclass, replace
 import i18n
 import watermark
 WM = watermark.require("ffc4630ae4941800cd845021")
-from frame_fem import Frame, Material, Section, Singular, cross, dot
+from frame_fem import Frame, Material, Section, Singular, cross, dot, local_axes, unit
 
 G = 9.81
-MATERIALS = (Material("Al 6061-T6", 68.9e9, 26.0e9, 2700, 276e6), Material("Al 6063-T5", 68.9e9, 25.8e9, 2700, 145e6),
-             Material("Steel S235", 210e9, 81e9, 7850, 235e6), Material("SUS 304", 193e9, 77e9, 8000, 215e6),
-             Material("Ti-6Al-4V", 114e9, 44e9, 4430, 880e6))
+MATERIALS = (Material("Al 6061-T6", 68.9e9, 26.0e9, 2700, 276e6, 310e6), Material("Al 6063-T5", 68.9e9, 25.8e9, 2700, 145e6, 186e6),
+             Material("Steel S235", 210e9, 81e9, 7850, 235e6, 360e6), Material("SUS 304", 193e9, 77e9, 8000, 215e6, 505e6),
+             Material("Ti-6Al-4V", 114e9, 44e9, 4430, 880e6, 950e6))
 SHAPES = ("ท่อกลม", "ท่อเหลี่ยม")
 RIGID = Material("rigid", 2e12, 8e11, 0, 1e12)
 RIGID_SEC = Section(0.08, 0.02)
@@ -386,6 +386,104 @@ class Analysis:
     def payload_limits(self):
         """{ตัวจำกัด: (kg, รายละเอียด)}"""
         return {"โครงสร้าง": self.strength_payload(), "แรงบิดข้อต่อ": self.torque_payload(), "การคว่ำ": self.tip_payload()}
+
+
+# ======================================================================== จุดความเค้นสูงและจุดแตกหัก
+ARM_TAGS = ("ต้นแขน", "ปลายแขน", "ข้อมือ")
+
+
+def internal(a, k, end, payload):
+    """แรงภายในบนหน้าตัดที่ปลาย i (0) หรือ j (1) ของชิ้นที่ k (เครื่องหมายแบบหน้าตัดหันไปทาง +x)"""
+    return [p + payload * q for p, q in zip(a.f[0][k][end], a.f[1][k][end])]
+
+
+def fail_payload(a, k, end, limit):
+    """น้ำหนักยก (kg) ที่ von Mises ของจุดนี้ถึง limit · เกินตั้งแต่ไม่ยกของ = 0 · ยกเท่าไรก็ไม่ถึง = inf"""
+    sec = a.fr.elems[k]["sec"]
+
+    def vm(m):
+        return sec.stress(internal(a, k, end, m))[1]
+    if vm(0.0) >= limit:
+        return 0.0
+    hi = 1.0
+    while vm(hi) < limit:
+        hi *= 2
+        if hi > 1e5:
+            return math.inf
+    lo = 0.0 if hi == 1.0 else hi / 2
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if vm(mid) < limit else (lo, mid)
+    return hi
+
+
+def crack_side(a, k, end, payload):
+    """(มุมผิวที่ถูกดึงมากสุด, ด้านในพิกัดจริง) — รอยร้าวมักเริ่มที่ผิวด้านที่ถูกดึง"""
+    e = a.fr.elems[k]
+    f = internal(a, k, end, payload)
+    th = max((2 * math.pi * i / 72 for i in range(72)), key=lambda t: e["sec"].stress_at(f, t)[0])
+    _x, ey, ez = local_axes(a.fr.nodes[e["i"]], a.fr.nodes[e["j"]], e["side"])
+    y, z = e["sec"].rim(th)
+    out = unit(tuple(y * p + z * q for p, q in zip(ey, ez)))
+    if abs(out[2]) >= 0.5:
+        return th, "ด้านบน" if out[2] > 0 else "ด้านล่าง"
+    return th, max((("ด้านหน้า", out[0]), ("ด้านหลัง", -out[0]), ("ด้านซ้าย", out[1]), ("ด้านขวา", -out[1])), key=lambda s: s[1])[0]
+
+
+def hotspots(a, n=5, gap=0.12):
+    """จุดที่จะเสียหายก่อน เรียงตาม % ของจุดคราก (เว้นระยะกันอย่างน้อย gap เมตร)"""
+    m, ends = a.d.payload, []
+    for k, e in enumerate(a.fr.elems):
+        if not e["rigid"]:
+            for end, node in ((0, e["i"]), (1, e["j"])):
+                vm = e["sec"].stress(internal(a, k, end, m))[1]
+                ends.append((vm / e["mat"].sy, vm, k, end, a.fr.nodes[node]))
+    out, start = [], {"ต้นแขน": a.pts[0], "ปลายแขน": a.pts[1], "ข้อมือ": a.pts[2]}
+    for used, vm, k, end, p in sorted(ends, key=lambda t: -t[0]):
+        if any(math.dist(p, h["pos"]) < gap for h in out):
+            continue
+        e = a.fr.elems[k]
+        out.append({"pos": p, "elem": k, "end": end, "tag": e["tag"], "used": 100 * used, "vm": vm, "sf": 1 / max(used, 1e-9),
+                    "strain": e["sec"].stress(internal(a, k, end, m))[0] / e["mat"].E * 1e6, "side": crack_side(a, k, end, m)[1],
+                    "at": math.dist(p, start[e["tag"]]) if e["tag"] in start else None,
+                    "yield": fail_payload(a, k, end, e["mat"].sy), "break": fail_payload(a, k, end, e["mat"].su)})
+        if len(out) == n:
+            break
+    return out
+
+
+def arm_stations(a, sub=3):
+    """หน้าตัดตามแขน: [(ระยะเริ่ม, ระยะจบ, หมายเลขชิ้น, สัดส่วนกลางช่อง 0..1)]"""
+    s, out = 0.0, []
+    for k, e in enumerate(a.fr.elems):
+        if e["tag"] in ARM_TAGS:
+            w = a.fr.length(e) / sub
+            out += [(s + i * w, s + (i + 1) * w, k, (i + 0.5) / sub) for i in range(sub)]
+            s += sub * w
+    return out
+
+
+def force_at(a, k, t, payload):
+    """แรงภายในที่สัดส่วน t ของชิ้น (เชิงเส้นระหว่างสองปลาย)"""
+    return [p + (q - p) * t for p, q in zip(internal(a, k, 0, payload), internal(a, k, 1, payload))]
+
+
+def surface_map(a, n=36):
+    """heatmap ผิวแขนคลี่ออก: [(s0, s1, [% ของจุดคราก ที่มุม 0..360°])]"""
+    out = []
+    for s0, s1, k, t in arm_stations(a):
+        e, f = a.fr.elems[k], force_at(a, k, t, a.d.payload)
+        out.append((s0, s1, [100 * e["sec"].stress_at(f, 2 * math.pi * (i + 0.5) / n)[1] / e["mat"].sy for i in range(n)]))
+    return out
+
+
+def load_map(a, top, n=30):
+    """heatmap ตำแหน่งบนแขน × น้ำหนักยก 0..top: [(s0, s1, [% ของจุดคราก ทุกน้ำหนัก])]"""
+    out = []
+    for s0, s1, k, t in arm_stations(a, 2):
+        e = a.fr.elems[k]
+        out.append((s0, s1, [100 * e["sec"].stress(force_at(a, k, t, top * (i + 0.5) / n))[1] / e["mat"].sy for i in range(n)]))
+    return out
 
 
 def yaw_sweep(d, step=10):

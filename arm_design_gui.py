@@ -1,7 +1,7 @@
 """
 arm_design_gui.py — หน้าออกแบบแขนกลและโครงหุ่นยนต์ EOD แสดงผลแบบ MATLAB
 
-แท็บ: โมเดล 3 มิติ (สีตามความเค้น) · กราฟวิเคราะห์ 2×2 · ทรงตัวและจุดศูนย์ถ่วง · ผลคำนวณ · ตารางเปรียบเทียบ · Command Window
+แท็บ: โมเดล 3 มิติ (สีตามความเค้น) · Heatmap จุดเสี่ยงแตกหัก · กราฟวิเคราะห์ 2×2 · ทรงตัวและจุดศูนย์ถ่วง · ผลคำนวณ · ตารางเปรียบเทียบ · Command Window
 แต่ละภาพเป็นฟังก์ชันแยก (draw_*) รับ Canvas และ Analysis · สูตรอยู่ใน arm_design.py / frame_fem.py / mini_lab.py
 """
 import math
@@ -159,6 +159,212 @@ def _colorbar(cv, x, y, w, h, top, title):
     for k in range(5):
         cv.create_text(x + w + 6, y + h * k / 4, anchor="w", font=FONT_S, text=f"{top * (1 - k / 4):.4g}")
     cv.create_text(x + w + 60, y - 14, anchor="se", font=FONT_B, text=title)
+
+
+def draw_hotspots(cv, cam, a, scale):
+    """หมายเลขชี้จุดที่ความเค้นสูงสุด 3 จุดบนโมเดล (เลขตรงกับแท็บ Heatmap)"""
+    for i, h in enumerate(ad.hotspots(a, 3), 1):
+        e = a.fr.elems[h["elem"]]
+        n = e["j"] if h["end"] else e["i"]
+        c = cam.proj(tuple(p + scale * u for p, u in zip(h["pos"], a.displacement(n))))
+        if not c:
+            continue
+        x, y = c[0] + 34 * (1 if i % 2 else -1), c[1] - 46
+        cv.create_line(c[0], c[1], x, y, fill=DARK, width=2)
+        cv.create_oval(c[0] - 4, c[1] - 4, c[0] + 4, c[1] + 4, fill="white", outline=DARK, width=2)
+        badge(cv, x, y, i, h)
+
+
+def badge(cv, x, y, i, h):
+    """วงกลมหมายเลขจุดเสี่ยง สีตามระดับ: ครากแล้ว = แดง, ใช้เกินครึ่งกำลัง = ส้ม"""
+    col = RED if h["used"] >= 100 else ORANGE if h["used"] >= 50 else BLUE
+    cv.create_oval(x - 11, y - 11, x + 11, y + 11, fill=col, outline="white", width=2)
+    cv.create_text(x, y, text=str(i), fill="white", font=FONT_B)
+
+
+# ======================================================================== Heatmap จุดเสี่ยง
+def heat(v):
+    """สีตาม % ของจุดคราก: น้ำเงิน→แดง = ยังไม่คราก"""
+    return jet(v / 100)
+
+
+def place(h):
+    """ชื่อตำแหน่งของจุดเสี่ยง"""
+    if h["at"] is None:
+        p = h["pos"]
+        return L(f"โครงรถ (x {p[0]:+.2f}, y {p[1]:+.2f} m) {h['side']}", f"Chassis (x {p[0]:+.2f}, y {p[1]:+.2f} m) {tr(h['side'])}")
+    cm = h["at"] * 100
+    return L(f"{h['tag']} ห่างโคน {cm:.0f} cm {h['side']}", f"{tr(h['tag'])}, {cm:.0f} cm from its root, {tr(h['side'])}")
+
+
+def kg(v):
+    return "∞" if math.isinf(v) else f"{v:.1f} kg"
+
+
+def verdict(a, spots):
+    """สรุปหนึ่งบรรทัด: จุดไหนเสียหายก่อน และอะไรเกิดก่อนโครงพัง → (ข้อความ, สี)"""
+    first = min(spots, key=lambda h: h["yield"])
+    if first["yield"] <= a.d.payload:
+        if first["break"] <= a.d.payload:
+            return (L(f"✘ เกินจุดหักแล้วที่ {place(first)} · คาดว่าหักตั้งแต่ประมาณ {kg(first['break'])}",
+                      f"✘ Past breaking at {place(first)} · expected to break from about {kg(first['break'])}"), RED)
+        return (L(f"✘ ครากแล้วที่ {place(first)} · คาดว่าหักที่ประมาณ {kg(first['break'])}",
+                  f"✘ Already yielding at {place(first)} · expected to break near {kg(first['break'])}"), RED)
+    lim = {"แรงบิดข้อต่อ": a.torque_payload()[0], "การคว่ำ": a.tip_payload()[0]}
+    by = min(lim, key=lim.get)
+    text = L(f"จุดที่จะครากก่อน: {place(first)} เมื่อยก {kg(first['yield'])} · หักประมาณ {kg(first['break'])}",
+             f"First to yield: {place(first)} at {kg(first['yield'])} · breaks near {kg(first['break'])}")
+    if lim[by] < first["yield"]:
+        text += L(f"  (ก่อนถึงจุดนั้นจะติด{by}ที่ {kg(lim[by])})", f"  ({tr(by)} limits it first, at {kg(lim[by])})")
+    return text, GREEN if first["sf"] >= a.d.sf_req else ORANGE
+
+
+def draw_heatmap(cv, a, W, H):
+    """ผิวแขนคลี่ออก · หน้าตัดจุดวิกฤต · ตำแหน่ง × น้ำหนักยก · รายการจุดเสี่ยง"""
+    spots = ad.hotspots(a)
+    text, col = verdict(a, spots)
+    cv.create_text(16, 10, anchor="nw", text=text, fill=col, font=("Leelawadee UI", 11, "bold"), width=W - 32)
+    right = 400
+    w, h = W - right - 170, (H - 235) / 2
+    heat_surface(cv, a, spots, 70, 72, w, h)
+    heat_load(cv, a, spots, 70, 72 + h + 84, w, h)
+    heat_section(cv, a, spots[0], W - right + 10, 72, right - 30, h)
+    spot_list(cv, a, spots, W - right + 10, 72 + h + 54, right - 30)
+
+
+def _frame(cv, x0, y0, w, h, a, title, ylabel):
+    """กรอบ แกนระยะ และตำแหน่งข้อต่อ ของ heatmap ตามความยาวแขน"""
+    d = a.d
+    tot = d.l1 + d.l2 + d.l3
+    cv.create_rectangle(x0, y0, x0 + w, y0 + h, outline="#262626")
+    cv.create_text(x0 + w / 2, y0 - 6, anchor="s", text=title, font=FONT_B)
+    cv.create_text(x0 + w / 2, y0 + h + 20, anchor="n", font=FONT_S,
+                   text=L("ระยะตามแขนจากไหล่ (m)", "Distance along the arm from the shoulder (m)"))
+    cv.create_text(x0 - 60, y0 + h / 2, angle=90, text=ylabel, font=FONT_S)
+    for k in range(5):
+        cv.create_text(x0 + w * k / 4, y0 + h + 4, anchor="n", text=f"{tot * k / 4:.4g}", font=FONT_S)
+    for s, n in ((0, "J2"), (d.l1, "J3"), (d.l1 + d.l2, "J4")):
+        x = x0 + w * s / tot
+        cv.create_line(x, y0, x, y0 + h, fill="white", dash=(4, 3))
+        cv.create_text(x + 3, y0 + 2, anchor="nw", text=n, fill="white", font=FONT_B)
+    return tot
+
+
+def _along(a, h):
+    """ระยะจากไหล่ของจุดเสี่ยงบนแขน (โครงรถ = None)"""
+    if h["at"] is None:
+        return None
+    return h["at"] + {"ต้นแขน": 0.0, "ปลายแขน": a.d.l1, "ข้อมือ": a.d.l1 + a.d.l2}[h["tag"]]
+
+
+def heat_surface(cv, a, spots, x0, y0, w, h):
+    """ผิวแขนคลี่ออกเป็นแผ่น: แนวนอน = ระยะ, แนวตั้ง = มุมรอบท่อ"""
+    rows = ad.surface_map(a)
+    tot, top = rows[-1][1], max(max(r[2]) for r in rows) or 1.0
+    for s0, s1, vals in rows:
+        for i, v in enumerate(vals):
+            n = len(vals)
+            cv.create_rectangle(x0 + w * s0 / tot, y0 + h * i / n, x0 + w * s1 / tot + 1, y0 + h * (i + 1) / n + 1,
+                                fill=jet(v / top), outline="")
+    _frame(cv, x0, y0, w, h, a, L("ผิวแขนคลี่ออก: ความเค้น (% ของจุดคราก)", "Unrolled arm surface: stress (% of yield)"),
+           L("รอบท่อ (แขนเหยียดหน้า)", "Around the tube (arm forward)"))
+    for k, n in enumerate(("บน", "ซ้าย", "ล่าง", "ขวา", "บน")):
+        cv.create_text(x0 - 5, y0 + h * k / 4, anchor="e", text=tr(n), font=FONT_S)
+    for i, p in enumerate(spots, 1):
+        s = _along(a, p)
+        if s is not None:
+            th = ad.crack_side(a, p["elem"], p["end"], a.d.payload)[0]
+            badge(cv, x0 + max(12, min(w - 12, w * s / tot)), y0 + max(12, min(h - 12, h * th / (2 * math.pi))), i, p)
+    _scale(cv, x0 + w + 12, y0, h, top)
+
+
+def _scale(cv, x, y, h, top):
+    for k in range(40):
+        cv.create_rectangle(x, y + h * k / 40, x + 14, y + h * (k + 1) / 40 + 1, fill=jet(1 - (k + 0.5) / 40), outline="")
+    cv.create_rectangle(x, y, x + 14, y + h, outline=DARK)
+    for k in range(3):
+        cv.create_text(x + 19, y + h * k / 2, anchor="w", font=FONT_S, text=f"{top * (1 - k / 2):.3g}%")
+
+
+PLASTIC, BROKEN = "#7d3cb5", "#1b1b1f"
+
+
+def heat_load(cv, a, spots, x0, y0, w, h):
+    """ตำแหน่งบนแขน × น้ำหนักยก: เห็นว่าเริ่มคราก (ม่วง) และหัก (ดำ) ตรงไหนที่กี่ kg"""
+    arm = [p for p in spots if p["at"] is not None]
+    far = min([p["break"] for p in arm if math.isfinite(p["break"])] or [50.0])
+    top = nice_range([0, max(1.25 * far, 1.2 * a.d.payload, 1.0)])[1]
+    rows = ad.load_map(a, top)
+    tot, n = rows[-1][1], len(rows[0][2])
+    ratio = 100 * ad.MATERIALS[a.d.mat].su / ad.MATERIALS[a.d.mat].sy
+    for s0, s1, vals in rows:
+        for i, v in enumerate(vals):
+            cv.create_rectangle(x0 + w * s0 / tot, y0 + h * (1 - (i + 1) / n), x0 + w * s1 / tot + 1, y0 + h * (1 - i / n) + 1,
+                                fill=BROKEN if v >= ratio else PLASTIC if v >= 100 else heat(v), outline="")
+    _frame(cv, x0, y0, w, h, a, L("ยกหนักขึ้นแล้วเสียหายตรงไหน (% ของจุดคราก)", "Where it fails as the payload grows (% of yield)"),
+           L("น้ำหนักที่ยก (kg)", "Payload (kg)"))
+    for k in range(5):
+        cv.create_text(x0 - 5, y0 + h * (1 - k / 4), anchor="e", text=f"{top * k / 4:.4g}", font=FONT_S)
+    lines = [(a.d.payload, "white", L("ที่ยกอยู่", "Current payload"))]
+    tq = a.torque_payload()[0]
+    if tq < top and abs(tq - a.d.payload) > 0.06 * top:
+        lines.append((tq, "#ffd33d", L("ขีดจำกัดแรงบิด", "Torque limit")))
+    for v, col, name in lines:
+        y = y0 + h * (1 - v / top)
+        cv.create_line(x0, y, x0 + w, y, fill=col, width=2, dash=(6, 3))
+        cv.create_text(x0 + w - 5, y - 2, anchor="se", text=f"{name} {v:.1f} kg", fill=col, font=FONT_B)
+    x = x0 + w + 12
+    _scale(cv, x, y0 + 44, h - 44, 100)
+    for k, (col, name) in enumerate(((BROKEN, "หัก"), (PLASTIC, "คราก"))):
+        cv.create_rectangle(x, y0 + 19 * k, x + 14, y0 + 19 * k + 14, fill=col, outline=DARK)
+        cv.create_text(x + 19, y0 + 19 * k + 7, anchor="w", text=tr(name), font=FONT_S)
+
+
+def heat_section(cv, a, spot, x0, y0, w, h):
+    """หน้าตัดท่อที่จุดวิกฤตที่สุด: สีรอบผนังท่อ + ด้านดึง/อัด"""
+    e = a.fr.elems[spot["elem"]]
+    sec, f = e["sec"], ad.internal(a, spot["elem"], spot["end"], a.d.payload)
+    cv.create_text(x0 + w / 2, y0 - 6, anchor="s", font=FONT_B, text=L(
+        f"หน้าตัดจุด ①  {'เหลี่ยม' if sec.square else 'กลม'} {sec.od * 1000:g} × {sec.t * 1000:g} mm",
+        f"Section at ①  {'square' if sec.square else 'round'} {sec.od * 1000:g} × {sec.t * 1000:g} mm"))
+    r = min(w / 2 - 70, h / 2 - 22)
+    cx, cy, k = x0 + w / 2, y0 + h / 2, 2 * r / sec.od
+    n, inner = 72, sec.inner / sec.od
+    vals = [sec.stress_at(f, 2 * math.pi * (i + 0.5) / n) for i in range(n)]
+    top = max(v[1] for v in vals) or 1.0
+
+    def P(i, scale):                             # มองจากปลายแขนเข้าหาไหล่: ซ้ายของรถอยู่ขวาของภาพ
+        y, z = sec.rim(2 * math.pi * i / n)
+        return cx + y * k * scale, cy - z * k * scale
+    for i, (_s, vm) in enumerate(vals):
+        c = jet(vm / top)
+        cv.create_polygon(*P(i, 1), *P(i + 1, 1), *P(i + 1, inner), *P(i, inner), fill=c, outline=c)
+    for pick, name, col in ((max, "ดึง", RED), (min, "อัด", BLUE)):
+        i = pick(range(n), key=lambda j: vals[j][0])
+        y, z = sec.rim(2 * math.pi * (i + 0.5) / n)
+        q = math.hypot(y, z)
+        ux, uy = y / q, -z / q
+        rr = q * k
+        cv.create_line(cx + ux * (rr + 3), cy + uy * (rr + 3), cx + ux * (rr + 18), cy + uy * (rr + 18), fill=col, width=3,
+                       arrow="last" if pick is max else "first")
+        # ข้อความอยู่ในท่อ ใกล้ด้านของตัวเอง จึงไม่ล้นกรอบ
+        cv.create_text(cx + ux * rr * inner * 0.55, cy + uy * rr * inner * 0.55, font=FONT_B, fill=col,
+                       text=f"{tr(name)}\n{vals[i][0] / 1e6:+.1f} MPa", justify="center")
+
+
+def spot_list(cv, a, spots, x0, y0, w):
+    """ตารางจุดเสี่ยงเรียงตามความเค้น"""
+    cv.create_text(x0, y0, anchor="nw", font=FONT_B, text=L(f"จุดเสี่ยง (ที่ยก {a.d.payload:g} kg)", f"Weak points (at {a.d.payload:g} kg)"))
+    y = y0 + 26
+    for i, h in enumerate(spots, 1):
+        badge(cv, x0 + 12, y + 14, i, h)
+        cv.create_text(x0 + 30, y, anchor="nw", font=FONT_B, text=place(h))
+        cv.create_text(x0 + 30, y + 17, anchor="nw", font=FONT_S, fill=GREY, text=L(
+            f"{h['vm'] / 1e6:.1f} MPa · {h['strain']:.0f} µε · SF {min(h['sf'], 999):.2f} · คราก {kg(h['yield'])} · หัก {kg(h['break'])}",
+            f"{h['vm'] / 1e6:.1f} MPa · {h['strain']:.0f} µε · SF {min(h['sf'], 999):.2f} · yields {kg(h['yield'])} · breaks {kg(h['break'])}"))
+        y += 38
+    cv.create_text(x0, y + 2, anchor="nw", width=w, font=FONT_S, fill=GREY,
+                   text="หัก = ประมาณแบบเชิงเส้นจากกำลังดึงสูงสุดของวัสดุ ไม่รวมรอยเชื่อม รูเจาะ การล้า และท่อยุบ ซึ่งทำให้หักก่อนได้")
 
 
 # ======================================================================== กราฟแบบ MATLAB
@@ -520,9 +726,10 @@ class ModelTab(ttk.Frame):
         self.kind.current(0)
         self.kind.pack(fill="x", pady=(0, 4))
         self.kind.bind("<<ComboboxSelected>>", lambda e: self.refresh())
-        self.exaggerate, self.show_cg = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
+        self.exaggerate, self.show_cg, self.show_spots = (tk.BooleanVar(value=True) for _ in range(3))
         ttk.Checkbutton(side, text="ขยายการแอ่นให้มองเห็น", variable=self.exaggerate, command=self.refresh).pack(anchor="w")
         ttk.Checkbutton(side, text="แสดงจุดศูนย์ถ่วง", variable=self.show_cg, command=self.refresh).pack(anchor="w")
+        ttk.Checkbutton(side, text="ชี้จุดเสี่ยงแตกหัก", variable=self.show_spots, command=self.refresh).pack(anchor="w")
         self.scales, self.labels = {}, {}
         names = {f[0]: f[1] for f in ad.FIELDS}
         for key, lo, hi in self.SLIDERS:
@@ -568,6 +775,8 @@ class ModelTab(ttk.Frame):
         self._loading = False
         scale = auto_scale(a) if self.exaggerate.get() else 1.0
         draw_model(cv, self.cam, a, W, H, self.kind.current(), scale, self.show_cg.get())
+        if self.show_spots.get():
+            draw_hotspots(cv, self.cam, a, scale)
         r = ad.summary(a)
         cv.create_text(12, 12, anchor="nw", font=("Leelawadee UI", 13, "bold"), fill=GREEN if r["ok"] else RED,
                        text=tr(r["result"]) + (" — " + tr(r["why"]) if r["why"] else ""))
@@ -602,7 +811,8 @@ class ArmDesignApp(appbase.AppWindow):
         self.out.tag_configure("b", font=("Consolas", 11, "bold"))
         self.compare = compare_view.CompareTab(self.tabs, self.current, self.apply_row, st.get("saved"), module=ad)
         self.lab = LabTab(self.tabs, self.analysis)
-        self.views = [(self.model, "โมเดลและความเค้น"), (FigureTab(self.tabs, self.analysis, draw_figure), "กราฟวิเคราะห์"),
+        self.views = [(self.model, "โมเดลและความเค้น"), (FigureTab(self.tabs, self.analysis, draw_heatmap), "Heatmap จุดเสี่ยง"),
+                      (FigureTab(self.tabs, self.analysis, draw_figure), "กราฟวิเคราะห์"),
                       (FigureTab(self.tabs, self.analysis, draw_balance), "ทรงตัวและ CG"), (self.out, "ผลคำนวณ"),
                       (self.compare, "ตารางเปรียบเทียบ"), (self.lab, "Command Window")]
         for w, text in self.views:
@@ -693,6 +903,13 @@ i18n.add({
     "การเคลื่อนตัว (mm)": "Displacement (mm)", "สีแสดง": "Colour shows", "ขยายการแอ่นให้มองเห็น": "Exaggerate deflection",
     "แสดงจุดศูนย์ถ่วง": "Show centre of gravity", "โมเดลและความเค้น": "Model and stress", "กราฟวิเคราะห์": "Analysis plots",
     "ทรงตัวและ CG": "Balance and CG", "ผลคำนวณ": "Results", "ตารางเปรียบเทียบ": "Comparison table",
+    "Heatmap จุดเสี่ยง": "Failure heatmap", "ชี้จุดเสี่ยงแตกหัก": "Mark weak points", "บน": "Top", "ล่าง": "Bottom",
+    "ซ้าย": "Left", "ขวา": "Right", "ด้านบน": "top side", "ด้านล่าง": "bottom side", "ด้านหน้า": "front side",
+    "ด้านหลัง": "rear side", "ด้านซ้าย": "left side", "ด้านขวา": "right side", "หัก": "Break", "คราก": "Yield",
+    "ดึง": "Tension", "อัด": "Compression",
+    "หัก = ประมาณแบบเชิงเส้นจากกำลังดึงสูงสุดของวัสดุ ไม่รวมรอยเชื่อม รูเจาะ การล้า และท่อยุบ ซึ่งทำให้หักก่อนได้":
+        "Break = linear estimate from the material's tensile strength. Welds, holes, fatigue and tube denting are not "
+        "included and can make it break sooner",
     "กรอกเป็นตัวเลขเท่านั้น": "Numbers only", "รัน": "Run", "กราฟจากคำสั่ง plot จะแสดงที่นี่": "Graphs from plot appear here",
     "โมเมนต์ดัด (N·m)": "Moment (N·m)", "แรงเฉือน (N)": "Shear (N)",
     "ความเค้นเทียบน้ำหนัก": "Stress vs payload", "ตรวจจุดศูนย์ถ่วง": "Check the CG", "มุมคว่ำรอบตัว": "Tip margin all round",

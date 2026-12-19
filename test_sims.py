@@ -32,6 +32,8 @@ import tempfile                                      # noqa: E402
 import training_log                                  # noqa: E402
 
 training_log.PATH = os.path.join(tempfile.mkdtemp(), "training.json")        # ห้ามเขียนทับผลฝึกของผู้ใช้
+import theme                                                             # noqa: E402
+theme.PATH = os.path.join(tempfile.mkdtemp(), "theme.json")              # ไม่อ่าน/เขียนธีมของผู้ใช้
 
 TH = re.compile("[฀-๿]")
 

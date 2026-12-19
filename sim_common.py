@@ -283,12 +283,6 @@ class SimApp(appbase.AppWindow):
 
     # ---------------------------------------------------------------- UI
     def _build(self):
-        s = ttk.Style(self)
-        try:
-            s.theme_use("vista")
-        except tk.TclError:
-            pass
-        s.configure(".", font=FONT)
         side = ttk.Frame(self, padding=8, width=390)
         side.pack(side="right", fill="y")
         side.pack_propagate(False)
